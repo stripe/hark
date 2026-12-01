@@ -18,12 +18,20 @@ func buildFixture(t *testing.T, versionsJSON string, changefiles map[string]stri
 	t.Helper()
 
 	fs := afero.NewMemMapFs()
-	require.NoError(t, afero.WriteFile(fs, versionsFixturePath, []byte(versionsJSON), 0o644))
+	seedFixture(t, fs, versionsJSON, changefiles)
+	return fs
+}
+
+// seedFixture writes a releases file and changefiles into fs, laid out the way
+// [buildFixture] describes.
+func seedFixture(t *testing.T, fs afero.Fs, versionsJSON string, changefiles map[string]string) {
+	t.Helper()
+
 	require.NoError(t, fs.MkdirAll(changesFixtureDir, 0o755))
+	require.NoError(t, afero.WriteFile(fs, versionsFixturePath, []byte(versionsJSON), 0o644))
 	for name, content := range changefiles {
 		require.NoError(t, afero.WriteFile(fs, changesFixtureDir+"/"+name, []byte(content), 0o644))
 	}
-	return fs
 }
 
 // The fixed layout, spelled out rather than derived, so the tests would notice a
@@ -40,6 +48,7 @@ func writeIntro(t *testing.T, fs afero.Fs, version, text string) {
 	t.Helper()
 
 	path := introsFixtureDir + "/intro-" + version + ".md"
+	require.NoError(t, fs.MkdirAll(introsFixtureDir, 0o755))
 	require.NoError(t, afero.WriteFile(fs, path, []byte(text), 0o644))
 }
 

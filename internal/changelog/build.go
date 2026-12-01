@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/spf13/afero"
-
 	"github.com/stripe/hark/changefile"
+	"github.com/stripe/hark/internal/regular"
 	"github.com/stripe/hark/releases"
 )
 
@@ -31,7 +30,7 @@ func Build(ctx context.Context, opts Options) error {
 	}
 
 	path := opts.changelogPath()
-	if err := afero.WriteFile(opts.Fs, path, buf.Bytes(), 0644); err != nil {
+	if err := regular.WriteFile(opts.Fs, path, buf.Bytes(), 0644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 
@@ -42,6 +41,10 @@ func Build(ctx context.Context, opts Options) error {
 
 // loadAllData preps everything we need to render a changelog
 func loadAllData(ctx context.Context, opts Options) (*releases.File, []releaseGroup, error) {
+	if err := opts.checkLayout(); err != nil {
+		return nil, nil, err
+	}
+
 	changes, err := changefile.ReadAllOrFail(ctx, opts.Fs, opts.changesDir(), opts.ReadOptions)
 	if err != nil {
 		return nil, nil, err
@@ -72,7 +75,7 @@ func loadIntros(opts Options, groups []releaseGroup) error {
 		}
 
 		path := opts.introPath(groups[i].Release.Version)
-		data, err := afero.ReadFile(opts.Fs, path)
+		data, err := regular.ReadFile(opts.Fs, path)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue

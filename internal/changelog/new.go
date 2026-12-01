@@ -60,6 +60,10 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 	opts = opts.withDefaults()
 	newOpts = newOpts.withDefaults()
 
+	if err := opts.checkLayout(); err != nil {
+		return "", err
+	}
+
 	if newOpts.Slug != "" {
 		if err := changefile.ValidateSlug(newOpts.Slug); err != nil {
 			return "", err

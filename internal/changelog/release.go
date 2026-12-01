@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/stripe/hark/changefile"
+	"github.com/stripe/hark/internal/regular"
 	"github.com/stripe/hark/releases"
 )
 
@@ -30,6 +31,10 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	versionChannel, ok := releases.Channel(release.Version)
 	if !ok {
 		return fmt.Errorf("%q is not a valid version: %s", release.Version, versionFormatHint)
+	}
+
+	if err := opts.checkLayout(); err != nil {
+		return err
 	}
 
 	releaseFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
@@ -134,7 +139,7 @@ func seedNextMigrationGuide(opts Options, version string) error {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	guide := fmt.Sprintf(migrationGuideTemplate, next, next)
-	if err := afero.WriteFile(opts.Fs, path, []byte(guide), 0644); err != nil {
+	if err := regular.WriteFile(opts.Fs, path, []byte(guide), 0644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 

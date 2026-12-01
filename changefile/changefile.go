@@ -11,6 +11,8 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/spf13/afero"
+
+	"github.com/stripe/hark/internal/regular"
 )
 
 // every valid changefile filename ends with this extension.
@@ -154,7 +156,7 @@ func (c *Changefile) WriteFile(fs afero.Fs, path string) error {
 		return err
 	}
 
-	if err := afero.WriteFile(fs, path, data, 0644); err != nil {
+	if err := regular.WriteFile(fs, path, data, 0644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 
@@ -163,7 +165,7 @@ func (c *Changefile) WriteFile(fs afero.Fs, path string) error {
 
 // Reads & parses a changefile from `path`. Doesn't enforce field constraints (use [Changefile.Validate] for that)
 func ReadFile(fs afero.Fs, path string) (*Changefile, error) {
-	data, err := afero.ReadFile(fs, path)
+	data, err := regular.ReadFile(fs, path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/stripe/hark/changefile"
+	"github.com/stripe/hark/internal/regular"
 	"github.com/stripe/hark/releases"
 )
 
@@ -36,7 +37,9 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 //   - changefiles: the shape of the filename, that the frontmatter parses, that the fields are
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
-//   - intros: the name is one a release could match, so the file won't be silently ignored
+//   - the layout: no directory hark reads or writes is a symbolic link, and the changelog is a regular file
+//   - intros: each is a regular file, and the name is one a release could match, so the file won't be silently ignored
+//   - migration guides: each is a regular file
 //   - the releases file: its metadata, that every release is a valid version and date in the file's channel, and that the entries are unique and in order
 func Validate(ctx context.Context, opts Options) error {
 	_, err := validate(ctx, opts)
@@ -46,6 +49,10 @@ func Validate(ctx context.Context, opts Options) error {
 // validate powers the public [Validate] and returns all of the validated changefiles
 func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error) {
 	opts = opts.withDefaults()
+
+	if err := opts.checkLayout(); err != nil {
+		return nil, err
+	}
 
 	// read every changefile, keeping each one's outcome rather than stopping at the
 	// first that will not parse
@@ -69,6 +76,10 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error
 	if err != nil {
 		return nil, err
 	}
+	guideReports, err := checkMigrationGuides(opts)
+	if err != nil {
+		return nil, err
+	}
 	metadataReports := checkMetadata(releasesFile)
 
 	// print details of issues
@@ -77,6 +88,10 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error
 		return nil, err
 	}
 	numBadIntros, err := printReports(opts, introReports)
+	if err != nil {
+		return nil, err
+	}
+	numBadGuides, err := printReports(opts, guideReports)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +107,9 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error
 	}
 	if numBadIntros > 0 {
 		errs = append(errs, fmt.Errorf("%d/%d intros are invalid", numBadIntros, len(introReports)))
+	}
+	if numBadGuides > 0 {
+		errs = append(errs, fmt.Errorf("%d/%d migration guides are invalid", numBadGuides, len(guideReports)))
 	}
 	if numBadMetadata > 0 {
 		errs = append(errs, fmt.Errorf("%s has invalid metadata", releasesFile.SourcePath))
@@ -233,10 +251,40 @@ func checkIntros(opts Options) ([]fileReport, error) {
 		}
 
 		report := fileReport{Path: filepath.Join(opts.introsDir(), e.Name())}
+		if err := regular.Check(report.Path, e); err != nil {
+			report.Errors = append(report.Errors, err)
+		}
 		if _, ok := IntroVersion(e.Name()); !ok {
-			report.Errors = []error{
-				fmt.Errorf("name should look like %s, so this file is ignored", IntroName("1.2.3")),
-			}
+			report.Errors = append(report.Errors,
+				fmt.Errorf("name should look like %s, so this file is ignored", IntroName("1.2.3")))
+		}
+		reports = append(reports, report)
+	}
+
+	return reports, nil
+}
+
+// looks for migration guides that are not regular files. hark never reads them, but
+// `release` writes one, so a link here would be written through.
+func checkMigrationGuides(opts Options) ([]fileReport, error) {
+	dir := opts.migrationGuidesDir()
+	entries, err := afero.ReadDir(opts.Fs, dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading %s: %w", dir, err)
+	}
+
+	var reports []fileReport
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+
+		report := fileReport{Path: filepath.Join(dir, e.Name())}
+		if err := regular.Check(report.Path, e); err != nil {
+			report.Errors = []error{err}
 		}
 		reports = append(reports, report)
 	}

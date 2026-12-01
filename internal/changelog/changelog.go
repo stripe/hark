@@ -28,6 +28,7 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/stripe/hark/changefile"
+	"github.com/stripe/hark/internal/regular"
 	"github.com/stripe/hark/releases"
 )
 
@@ -128,6 +129,24 @@ func (o Options) releasesPath() string {
 // changelogPath is this repo's compiled changelog.
 func (o Options) changelogPath() string {
 	return filepath.Join(o.Root, Filename)
+}
+
+// checkLayout errors if any directory of the fixed layout is a symbolic link, or if the
+// changelog is something other than a regular file. Files inside a linked directory pass a
+// check of their own, so the directories need one too.
+//
+// Root itself is not checked: it is the caller's choice of checkout, not part of the tree
+// a pull request can change, and may sit under a link for ordinary reasons.
+func (o Options) checkLayout() error {
+	// ordered outermost first, so a linked .hark is reported rather than looked through
+	dirs := []string{filepath.Join(o.Root, HarkDir), o.changesDir(), o.introsDir(), o.migrationGuidesDir()}
+	for _, dir := range dirs {
+		if err := regular.Dir(o.Fs, dir); err != nil {
+			return err
+		}
+	}
+
+	return regular.File(o.Fs, o.changelogPath())
 }
 
 // gets the current local date, formatted correctly

@@ -24,6 +24,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/afero"
+
+	"github.com/stripe/hark/internal/regular"
 )
 
 // Release represents a single release.
@@ -59,7 +61,7 @@ type File struct {
 }
 
 func ReadFile(fs afero.Fs, path string) (*File, error) {
-	data, err := afero.ReadFile(fs, path)
+	data, err := regular.ReadFile(fs, path)
 	if err != nil {
 		return nil, fmt.Errorf("reading releases file: %w", err)
 	}
@@ -80,7 +82,7 @@ func WriteFile(fs afero.Fs, path string, f *File) error {
 	}
 
 	data = append(data, '\n')
-	if err := afero.WriteFile(fs, path, data, 0644); err != nil {
+	if err := regular.WriteFile(fs, path, data, 0644); err != nil {
 		return fmt.Errorf("writing releases file: %w", err)
 	}
 
