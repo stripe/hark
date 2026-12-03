@@ -32,6 +32,10 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		return fmt.Errorf("%q is not a valid version: %s", release.Version, versionFormatHint)
 	}
 
+	if err := rejectSymlinks(opts); err != nil {
+		return fmt.Errorf("not releasing %s: %w", release.Version, err)
+	}
+
 	releaseFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
 	if err != nil {
 		return err

@@ -51,14 +51,8 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error
 
 	// Links are checked before anything else, and alone, because every later check reads
 	// through them
-	symlinkReports, err := checkSymlinks(opts)
-	if err != nil {
+	if err := rejectSymlinks(opts); err != nil {
 		return nil, err
-	}
-	if numLinks, err := printReports(opts, symlinkReports); err != nil {
-		return nil, err
-	} else if numLinks > 0 {
-		return nil, fmt.Errorf("%d files are symbolic links, which are disallowed", numLinks)
 	}
 
 	// read every changefile, keeping each one's outcome rather than stopping at the
@@ -227,6 +221,23 @@ func checkMetadata(releasesFile *releases.File) []fileReport {
 		return nil
 	}
 	return []fileReport{{Path: releasesFile.SourcePath, Errors: errs}}
+}
+
+// prints every symbolic link [checkSymlinks] finds, and errors if there are any. Anything
+// that reads from the hark layout has to call this before its first read.
+func rejectSymlinks(opts Options) error {
+	reports, err := checkSymlinks(opts)
+	if err != nil {
+		return err
+	}
+	numLinks, err := printReports(opts, reports)
+	if err != nil {
+		return err
+	}
+	if numLinks > 0 {
+		return fmt.Errorf("%d files are symbolic links, which are disallowed", numLinks)
+	}
+	return nil
 }
 
 // reports every symbolic link under .hark/, plus the changelog if it is one. Following one

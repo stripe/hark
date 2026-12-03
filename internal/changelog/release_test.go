@@ -663,3 +663,19 @@ func TestRelease_RefusesALinkedChangelog(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "# Changelog\n", string(got))
 }
+
+// Release reads the releases file before it validates, so it has to check for links
+// first: a linked releases file whose target doesn't parse would otherwise fail on the
+// parse, without the link ever being reported.
+func TestRelease_RefusesALinkedReleasesFileWithoutReadingIt(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-01_xavdid_add-widgets.change.md": pendingChangefile,
+	})
+	require.NoError(t, afero.WriteFile(fs, versionsFixturePath, []byte("not json"), 0o644))
+	opts.Fs = withLinks(fs, versionsFixturePath)
+
+	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "1 files are symbolic links")
+	assert.NotErrorIs(t, err, errFollowedLink)
+}
