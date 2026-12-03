@@ -702,3 +702,26 @@ func TestBuild_GAChangelogHasNoChannelNote(t *testing.T) {
 func TestBuild_NoChannelNoteWithoutReleases(t *testing.T) {
 	assert.NotContains(t, build(t, buildFixture(t, `{"releases":[]}`, nil)), "preview")
 }
+
+// Build doesn't run validate, so it has to refuse links itself: a linked intro would be
+// published in the changelog, and a linked changelog would be written through.
+func TestBuild_RefusesLinks(t *testing.T) {
+	for _, link := range []string{introsFixtureDir + "/intro-1.0.0.md", changelogPath} {
+		t.Run(link, func(t *testing.T) {
+			fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+				map[string]string{"2026-01-14_xavdid_add-widgets.change.md": goodChangefile})
+			writeIntro(t, fs, "1.0.0", "Prose.\n")
+			require.NoError(t, afero.WriteFile(fs, changelogPath, []byte("# Changelog\n"), 0o644))
+
+			var out bytes.Buffer
+			err := Build(context.Background(), Options{Fs: withLinks(fs, link), Out: &out})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "1 files are symbolic links")
+			assert.NotErrorIs(t, err, errFollowedLink)
+
+			got, err := afero.ReadFile(fs, changelogPath)
+			require.NoError(t, err)
+			assert.Equal(t, "# Changelog\n", string(got))
+		})
+	}
+}
