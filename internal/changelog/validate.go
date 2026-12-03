@@ -41,56 +41,57 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 //   - intros: the name is one a release could match, so the file won't be silently ignored
 //   - the releases file: its metadata, that every release is a valid version and date in the file's channel, and that the entries are unique and in order
 func Validate(ctx context.Context, opts Options) error {
-	_, err := validate(ctx, opts)
+	_, _, err := validate(ctx, opts)
 	return err
 }
 
-// validate powers the public [Validate] and returns all of the validated changefiles
-func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error) {
+// validate powers the public [Validate] and returns all of the validated changefiles, along
+// with the releases file it checked them against
+func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *releases.File, error) {
 	opts = opts.withDefaults()
 
 	// Links are checked before anything else, and alone, because every later check reads
 	// through them
 	if err := rejectSymlinks(opts); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// read every changefile, keeping each one's outcome rather than stopping at the
 	// first that will not parse
 	changefiles, err := changefile.ReadAll(ctx, opts.Fs, opts.changesDir(), opts.ReadOptions)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(changefiles) == 0 {
 		if _, err := fmt.Fprintf(opts.Out, "no changefiles found in %s\n", opts.changesDir()); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	releasesFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// generate reports
 	changefileReports := validateChangefiles(changefiles, releasesFile)
 	introReports, err := checkIntros(opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	metadataReports := checkMetadata(releasesFile)
 
 	// print details of issues
 	numBadChangefiles, err := printReports(opts, changefileReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	numBadIntros, err := printReports(opts, introReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	numBadMetadata, err := printReports(opts, metadataReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// summarize and error out if we found anything
@@ -105,12 +106,12 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error
 		errs = append(errs, fmt.Errorf("%s has invalid metadata", releasesFile.SourcePath))
 	}
 	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, nil, errors.Join(errs...)
 	}
 
 	// return successfully
 	_, err = fmt.Fprintf(opts.Out, "validated %d changefiles\n", len(changefiles))
-	return changefiles, err
+	return changefiles, releasesFile, err
 }
 
 // printReports writes every report that had an error, returning the number it wrote.
