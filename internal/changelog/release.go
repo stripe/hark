@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/spf13/afero"
 
@@ -32,22 +31,16 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		return fmt.Errorf("%q is not a valid version: %s", release.Version, versionFormatHint)
 	}
 
-	releaseFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
+	// Validate everything before reading or writing anything else
+	validChangefiles, releaseFile, err := validate(ctx, opts)
 	if err != nil {
-		return err
+		return fmt.Errorf("not releasing %s: %w", release.Version, err)
 	}
 
 	// ensure the channel matches the file we're writing into
-	if fileChannel := releaseFile.Metadata.Channel; slices.Contains(releases.Channels, fileChannel) &&
-		versionChannel != fileChannel {
+	if fileChannel := releaseFile.Metadata.Channel; versionChannel != fileChannel {
 		return fmt.Errorf("%s is a %s version, but %s records %s releases",
 			release.Version, versionChannel, releaseFile.SourcePath, fileChannel)
-	}
-
-	// Validate everything before proceeding with the release
-	validChangefiles, err := validate(ctx, opts)
-	if err != nil {
-		return fmt.Errorf("not releasing %s: %w", release.Version, err)
 	}
 
 	entry, err := placeRelease(releaseFile, release, opts.today())

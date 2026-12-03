@@ -33,56 +33,65 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // validates the holistic state of a repo, reporting everything that's wrong rather than the
 // first thing. Each check has a check*/validate* function below:
 //
+//   - symbolic links: nothing under .hark/, nor the changelog, is one. This runs first, and
+//     if it finds any, it stops before reading anything else
 //   - changefiles: the shape of the filename, that the frontmatter parses, that the fields are
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
 //   - intros: the name is one a release could match, so the file won't be silently ignored
 //   - the releases file: its metadata, that every release is a valid version and date in the file's channel, and that the entries are unique and in order
 func Validate(ctx context.Context, opts Options) error {
-	_, err := validate(ctx, opts)
+	_, _, err := validate(ctx, opts)
 	return err
 }
 
-// validate powers the public [Validate] and returns all of the validated changefiles
-func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error) {
+// validate powers the public [Validate] and returns all of the validated changefiles, along
+// with the releases file it checked them against
+func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *releases.File, error) {
 	opts = opts.withDefaults()
+
+	// Links are checked before anything else, and alone, because every later check reads
+	// through them
+	if err := rejectSymlinks(opts); err != nil {
+		return nil, nil, err
+	}
 
 	// read every changefile, keeping each one's outcome rather than stopping at the
 	// first that will not parse
 	changefiles, err := changefile.ReadAll(ctx, opts.Fs, opts.changesDir(), opts.ReadOptions)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(changefiles) == 0 {
 		if _, err := fmt.Fprintf(opts.Out, "no changefiles found in %s\n", opts.changesDir()); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	releasesFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// generate reports
 	changefileReports := validateChangefiles(changefiles, releasesFile)
 	introReports, err := checkIntros(opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	metadataReports := checkMetadata(releasesFile)
 
 	// print details of issues
 	numBadChangefiles, err := printReports(opts, changefileReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	numBadIntros, err := printReports(opts, introReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	numBadMetadata, err := printReports(opts, metadataReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// summarize and error out if we found anything
@@ -97,12 +106,12 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error
 		errs = append(errs, fmt.Errorf("%s has invalid metadata", releasesFile.SourcePath))
 	}
 	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, nil, errors.Join(errs...)
 	}
 
 	// return successfully
 	_, err = fmt.Fprintf(opts.Out, "validated %d changefiles\n", len(changefiles))
-	return changefiles, err
+	return changefiles, releasesFile, err
 }
 
 // printReports writes every report that had an error, returning the number it wrote.
@@ -213,6 +222,77 @@ func checkMetadata(releasesFile *releases.File) []fileReport {
 		return nil
 	}
 	return []fileReport{{Path: releasesFile.SourcePath, Errors: errs}}
+}
+
+// prints every symbolic link [checkSymlinks] finds, and errors if there are any. Anything
+// that reads from the hark layout has to call this before its first read.
+func rejectSymlinks(opts Options) error {
+	reports, err := checkSymlinks(opts)
+	if err != nil {
+		return err
+	}
+	numLinks, err := printReports(opts, reports)
+	if err != nil {
+		return err
+	}
+	if numLinks > 0 {
+		return fmt.Errorf("%d files are symbolic links, which are disallowed", numLinks)
+	}
+	return nil
+}
+
+// reports every symbolic link under .hark/, plus the changelog if it is one. Following one
+// would let a pull request point hark at a file outside the repo, to publish it in the
+// changelog or overwrite it.
+func checkSymlinks(opts Options) ([]fileReport, error) {
+	var reports []fileReport
+	report := func(path string) {
+		reports = append(reports, fileReport{
+			Path:   path,
+			Errors: []error{errors.New("is a symbolic link; commit a regular file instead")},
+		})
+	}
+
+	// Walk uses lstat, so a linked directory (including .hark itself) is reported instead
+	// of descended into
+	harkDir := filepath.Join(opts.Root, HarkDir)
+	err := afero.Walk(opts.Fs, harkDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil // a missing .hark is reported by the checks that need it
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			report(path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", harkDir, err)
+	}
+
+	path := opts.changelogPath()
+	info, err := lstat(opts.Fs, path)
+	switch {
+	case os.IsNotExist(err):
+		// build creates it
+	case err != nil:
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	case info.Mode()&os.ModeSymlink != 0:
+		report(path)
+	}
+
+	return reports, nil
+}
+
+// lstat describes path itself, not what it links to, on filesystems that have links.
+func lstat(fs afero.Fs, path string) (os.FileInfo, error) {
+	if l, ok := fs.(afero.Lstater); ok {
+		info, _, err := l.LstatIfPossible(path)
+		return info, err
+	}
+	return fs.Stat(path)
 }
 
 // looks for intros that will never be rendered because their name does not follow the `intro-1.2.3.md`.

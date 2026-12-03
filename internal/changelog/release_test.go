@@ -646,3 +646,36 @@ func TestRelease_PrereleasesSeedNoMigrationGuide(t *testing.T) {
 		assert.False(t, exists, "v%d", major)
 	}
 }
+
+// Release validates before it writes, so a linked changelog is never written through.
+func TestRelease_RefusesALinkedChangelog(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-01_xavdid_add-widgets.change.md": pendingChangefile,
+	})
+	require.NoError(t, afero.WriteFile(fs, changelogPath, []byte("# Changelog\n"), 0o644))
+	opts.Fs = withLinks(fs, changelogPath)
+
+	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "symbolic link")
+
+	got, err := afero.ReadFile(fs, changelogPath)
+	require.NoError(t, err)
+	assert.Equal(t, "# Changelog\n", string(got))
+}
+
+// Release reads the releases file before it validates, so it has to check for links
+// first: a linked releases file whose target doesn't parse would otherwise fail on the
+// parse, without the link ever being reported.
+func TestRelease_RefusesALinkedReleasesFileWithoutReadingIt(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-01_xavdid_add-widgets.change.md": pendingChangefile,
+	})
+	require.NoError(t, afero.WriteFile(fs, versionsFixturePath, []byte("not json"), 0o644))
+	opts.Fs = withLinks(fs, versionsFixturePath)
+
+	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "1 files are symbolic links")
+	assert.NotErrorIs(t, err, errFollowedLink)
+}

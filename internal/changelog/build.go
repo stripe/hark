@@ -20,6 +20,11 @@ import (
 func Build(ctx context.Context, opts Options) error {
 	opts = opts.withDefaults()
 
+	// build doesn't run validate, so it checks for links itself
+	if err := rejectSymlinks(opts); err != nil {
+		return err
+	}
+
 	releaseFile, releaseGroups, err := loadAllData(ctx, opts)
 	if err != nil {
 		return err
