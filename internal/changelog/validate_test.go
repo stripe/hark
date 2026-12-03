@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -590,4 +592,83 @@ func TestValidate_AcceptsAReleaseWithNoDate(t *testing.T) {
 	out, err := runValidate(t, fs)
 	require.NoError(t, err)
 	assert.Contains(t, out, "validated 1 changefiles")
+}
+
+// linkFs is a [afero.MemMapFs], which has no symbolic links, that reports the paths in
+// links as links when lstat'd. Everything else, including reading through them, behaves
+// as normal.
+type linkFs struct {
+	afero.Fs
+	links []string
+}
+
+func (l linkFs) LstatIfPossible(name string) (os.FileInfo, bool, error) {
+	info, err := l.Stat(name)
+	if err == nil && slices.Contains(l.links, name) {
+		info = linkInfo{info}
+	}
+	return info, true, err
+}
+
+// linkInfo describes a symbolic link, wherever it points.
+type linkInfo struct{ os.FileInfo }
+
+func (linkInfo) Mode() os.FileMode { return os.ModeSymlink | 0o777 }
+func (linkInfo) IsDir() bool       { return false }
+
+// withLinks marks paths on fs as symbolic links.
+func withLinks(fs afero.Fs, paths ...string) afero.Fs {
+	return linkFs{Fs: fs, links: paths}
+}
+
+// An intro is the quiet case: it's one short file in a directory release pull requests
+// touch, and build would publish whatever it points at into the changelog.
+func TestValidate_RejectsALinkedIntro(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{"2026-01-14_xavdid_add-widgets.change.md": goodChangefile})
+	writeIntro(t, fs, "1.0.0", "Prose.\n")
+
+	out, err := runValidate(t, withLinks(fs, introsFixtureDir+"/intro-1.0.0.md"))
+	require.Error(t, err)
+	assert.Contains(t, out, introsFixtureDir+"/intro-1.0.0.md\n  - is a symbolic link")
+	assert.Contains(t, err.Error(), "1 files are symbolic links")
+}
+
+func TestValidate_RejectsEveryLinkedFile(t *testing.T) {
+	name := "2026-01-14_xavdid_add-widgets.change.md"
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{name: goodChangefile})
+	require.NoError(t, afero.WriteFile(fs, changelogPath, []byte("# Changelog\n"), 0o644))
+
+	out, err := runValidate(t, withLinks(fs, changesFixtureDir+"/"+name, versionsFixturePath, changelogPath))
+	require.Error(t, err)
+	assert.Contains(t, out, changesFixtureDir+"/"+name)
+	assert.Contains(t, out, versionsFixturePath)
+	assert.Contains(t, out, changelogPath)
+	assert.Contains(t, err.Error(), "3 files are symbolic links")
+}
+
+// A linked directory is reported once, as itself; everything in it is wherever it points.
+func TestValidate_RejectsALinkedDirectory(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{"2026-01-14_xavdid_add-widgets.change.md": goodChangefile})
+	writeIntro(t, fs, "1.0.0", "Prose.\n")
+
+	out, err := runValidate(t, withLinks(fs, introsFixtureDir))
+	require.Error(t, err)
+	assert.Contains(t, out, introsFixtureDir+"\n  - is a symbolic link")
+	assert.NotContains(t, out, "intro-1.0.0.md")
+	assert.Contains(t, err.Error(), "1 files are symbolic links")
+}
+
+// Links are reported alone, since every other check would read through them.
+func TestValidate_StopsAtLinks(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{"bad-name.change.md": goodChangefile})
+	require.NoError(t, afero.WriteFile(fs, changelogPath, []byte("# Changelog\n"), 0o644))
+
+	out, err := runValidate(t, withLinks(fs, changelogPath))
+	require.Error(t, err)
+	assert.NotContains(t, out, "bad-name")
+	assert.NotContains(t, err.Error(), "changefiles are invalid")
 }

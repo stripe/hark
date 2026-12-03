@@ -33,6 +33,8 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // validates the holistic state of a repo, reporting everything that's wrong rather than the
 // first thing. Each check has a check*/validate* function below:
 //
+//   - symbolic links: nothing under .hark/, nor the changelog, is one. This runs first, and
+//     if it finds any, it stops before reading anything else
 //   - changefiles: the shape of the filename, that the frontmatter parses, that the fields are
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
@@ -46,6 +48,18 @@ func Validate(ctx context.Context, opts Options) error {
 // validate powers the public [Validate] and returns all of the validated changefiles
 func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, error) {
 	opts = opts.withDefaults()
+
+	// Links are checked before anything else, and alone, because every later check reads
+	// through them
+	symlinkReports, err := checkSymlinks(opts)
+	if err != nil {
+		return nil, err
+	}
+	if numLinks, err := printReports(opts, symlinkReports); err != nil {
+		return nil, err
+	} else if numLinks > 0 {
+		return nil, fmt.Errorf("%d files are symbolic links, which are disallowed", numLinks)
+	}
 
 	// read every changefile, keeping each one's outcome rather than stopping at the
 	// first that will not parse
@@ -213,6 +227,60 @@ func checkMetadata(releasesFile *releases.File) []fileReport {
 		return nil
 	}
 	return []fileReport{{Path: releasesFile.SourcePath, Errors: errs}}
+}
+
+// reports every symbolic link under .hark/, plus the changelog if it is one. Following one
+// would let a pull request point hark at a file outside the repo, to publish it in the
+// changelog or overwrite it.
+func checkSymlinks(opts Options) ([]fileReport, error) {
+	var reports []fileReport
+	report := func(path string) {
+		reports = append(reports, fileReport{
+			Path:   path,
+			Errors: []error{errors.New("is a symbolic link; commit a regular file instead")},
+		})
+	}
+
+	// Walk uses lstat, so a linked directory (including .hark itself) is reported instead
+	// of descended into
+	harkDir := filepath.Join(opts.Root, HarkDir)
+	err := afero.Walk(opts.Fs, harkDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil // a missing .hark is reported by the checks that need it
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			report(path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", harkDir, err)
+	}
+
+	path := opts.changelogPath()
+	info, err := lstat(opts.Fs, path)
+	switch {
+	case os.IsNotExist(err):
+		// build creates it
+	case err != nil:
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	case info.Mode()&os.ModeSymlink != 0:
+		report(path)
+	}
+
+	return reports, nil
+}
+
+// lstat describes path itself, not what it links to, on filesystems that have links.
+func lstat(fs afero.Fs, path string) (os.FileInfo, error) {
+	if l, ok := fs.(afero.Lstater); ok {
+		info, _, err := l.LstatIfPossible(path)
+		return info, err
+	}
+	return fs.Stat(path)
 }
 
 // looks for intros that will never be rendered because their name does not follow the `intro-1.2.3.md`.
