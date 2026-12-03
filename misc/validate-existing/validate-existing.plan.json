@@ -1,21 +1,17 @@
 {
   "config": {
-    "mode": "command",
-    "last_run": null
+    "mode": "template"
   },
   "version": "v1",
   "comment": "Run the local hark's `validate` over all 21 SDK branches. Useful for regression testing when making changes.",
   "operations": [
     {
-      "comment": "stash the branch this repo started on in its .git directory, so we can always return there after a successful run.",
+      "comment": "record the branch this repo started on as `starting_branch`, so we can always return there after a successful run. Fails on a detached HEAD, before anything is switched.",
       "slug": "raw-command",
       "config": {
-        "arguments": [
-          "bash",
-          "-c",
-          "set -euo pipefail; f=.git/hark-validate-branch; if [ ! -f \"$f\" ]; then b=$(git branch --show-current); [ -n \"$b\" ] || b=$(git rev-parse HEAD); printf '%s\\n' \"$b\" > \"$f\"; fi; cat \"$f\""
-        ],
-        "name": "save-branch"
+        "arguments": ["git", "symbolic-ref", "--short", "HEAD"],
+        "name": "save-branch",
+        "write_output_to_key": "starting_branch"
       }
     },
     {
@@ -96,15 +92,10 @@
     },
 
     {
-      "comment": "read the stashed branch from the first step and check it out again, so everything is right where you left it",
-      "slug": "raw-command",
+      "comment": "switch back to `starting_branch` from the first step, so everything is right where you left it",
+      "slug": "git-switch",
       "config": {
-        "arguments": [
-          "bash",
-          "-c",
-          "set -euo pipefail; f=.git/hark-validate-branch; b=$(cat \"$f\"); if [ -z \"$b\" ]; then echo \"no starting branch recorded in $f\" >&2; exit 1; fi; git checkout \"$b\"; rm \"$f\""
-        ],
-        "name": "restore-branch"
+        "branch": "{{ starting_branch }}"
       }
     }
   ],

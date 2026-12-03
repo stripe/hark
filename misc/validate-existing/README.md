@@ -3,7 +3,7 @@
 Runs the locally built `hark validate` against all 21 SDK branches. Useful for regression testing while working on a change.
 
 ```bash
-just validate-existing
+just validate-sdks
 ```
 
 This runs a [potent] plan that checks out each branch for each SDK, validates, then moves on. It puts you back on your original branch when it's done. It's also idempotent, so you can iterate locally to fix anything you find.
