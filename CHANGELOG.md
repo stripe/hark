@@ -4,7 +4,7 @@
 
 ### CLI
 
-- [#9](https://github.com/stripe/hark/pull/9) `hark validate` fails if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
+- [#9](https://github.com/stripe/hark/pull/9) `hark validate` and `hark release` fail if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
 
 ### Github Actions
 
