@@ -1,8 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### CLI
+
+- [#9](https://github.com/stripe/hark/pull/9) `hark validate` and `hark release` fail if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
+
+### Github Actions
+
+- [#4](https://github.com/stripe/hark/pull/4) the `require-migration-guide` action ignores `semver_level: major` changefiles that already have a `released_in_version`, so backfilling release history doesn't demand a migration guide
+- [#5](https://github.com/stripe/hark/pull/5) the `require-migration-guide` action can be skipped by checking a `skip-migration-guide` box in the PR description, like `skip-changefile`
+- [#6](https://github.com/stripe/hark/pull/6) the `checks`, `require-changefile`, `require-migration-guide`, and `validate-changefiles` actions take a `working-directory` input, for repos whose `.hark` directory isn't at the root
+
+## 1.2.0
+
+_released `2026-09-18`_
+
+- [#3](https://github.com/stripe/hark/pull/3) add support for non-SDK repositories
+  - `hark release` only seeds the next migration guide in SDK repositories (those with `metadata.language`)
+  - `metadata.language` is now optional
+
 ## 1.1.0
 
-- add `hark inspect` command to read changefile frontmatter and output JSON for each supplied file.  this output currently contains the `path` and `semver_level`.
+_released `2026-09-17`_
+
+- [#2](https://github.com/stripe/hark/pull/2) add `hark inspect` command to read changefile frontmatter and output JSON for each supplied file. this output currently contains the `path` and `semver_level`.
 
 ## 1.0.1
 
@@ -18,4 +40,4 @@ _released `2026-09-15`_
 
 _released `2026-09-14`_
 
-- initial public release!
+- [#1](https://github.com/stripe/hark/pull/1) initial public release!
