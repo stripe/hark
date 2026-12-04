@@ -740,3 +740,34 @@ func TestNew_SurvivesAFailureToSeedTheMigrationGuide(t *testing.T) {
 	assert.Equal(t, changefile.SemverLevelMajor, read(t, fs, path).SemverLevel)
 	assert.Contains(t, out.String(), "disk is on fire")
 }
+
+// Like `release` and `build`, `new` writes under .hark/, so it refuses to while anything
+// there is a link that could point the write outside the repo.
+func TestNew_RefusesSymlinks(t *testing.T) {
+	for name, link := range map[string]string{
+		"linked changes dir":          HarkDir + "/changes",
+		"linked migration guides dir": HarkDir + "/" + MigrationGuidesDir,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, _, opts := newFixture(t)
+			writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
+				{"version":"3.1.0","released_on":"2026-08-01"}
+			]}`)
+			require.NoError(t, fs.MkdirAll(link, 0o755))
+			opts.Fs = withLinks(fs, link)
+
+			_, err := newChange(t, opts, changefile.Changefile{SemverLevel: changefile.SemverLevelMajor}, NewOptions{})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "1 files are symbolic links")
+			assert.NotErrorIs(t, err, errFollowedLink)
+
+			// nothing was written into either directory
+			for _, dir := range []string{HarkDir + "/changes", HarkDir + "/" + MigrationGuidesDir} {
+				entries, err := afero.ReadDir(fs, dir)
+				if err == nil {
+					assert.Empty(t, entries, dir)
+				}
+			}
+		})
+	}
+}
