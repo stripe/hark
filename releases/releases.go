@@ -96,3 +96,8 @@ func (f *File) Find(version string) *Release {
 	}
 	return nil
 }
+
+// IsSDK reports whether this file describes releases for an SDK. If false, it's some non-SDK repo.
+func (f *File) IsSDK() bool {
+	return f.Metadata.Language != ""
+}

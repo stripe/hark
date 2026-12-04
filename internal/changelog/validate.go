@@ -156,14 +156,14 @@ func checkMetadata(releasesFile *releases.File) []fileReport {
 	repo := releasesFile.Metadata.Repository
 	channel := releasesFile.Metadata.Channel
 	// only SDKs release on channels; other repos can release any valid version
-	channelKnown := language != "" && slices.Contains(releases.Channels, channel)
+	channelKnown := releasesFile.IsSDK() && slices.Contains(releases.Channels, channel)
 
 	switch {
 	case language == "" && repo == "":
 		errs = append(errs, errors.New("exactly one of metadata.language or metadata.repository is required, but both are missing"))
 	case language != "" && repo != "":
 		errs = append(errs, errors.New("exactly one of metadata.language or metadata.repository is required, but both are present"))
-	case language != "": // an SDK
+	case releasesFile.IsSDK():
 		if !slices.Contains(sdkLanguages, language) {
 			errs = append(errs, fmt.Errorf("metadata.language %q is not one of: %s",
 				language, strings.Join(sdkLanguages, ", ")))
