@@ -10,6 +10,8 @@ _released `2026-12-09`_
 
 ### CLI
 
+- add `hark changes --unreleased` and `hark changes --release VERSION` to list the changefiles in a release or the unreleased queue.
+- let repositories opt into hiding empty changelog releases without changing their release history.
 - [#9](https://github.com/stripe/hark/pull/9) `hark validate` and `hark release` fail if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
 
 ### Github Actions
