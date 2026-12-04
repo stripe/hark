@@ -393,6 +393,34 @@ func TestNewBodyFile(t *testing.T) {
 	assert.Contains(t, string(written), "* Add support for `widgets`")
 }
 
+func TestEffectiveDate(t *testing.T) {
+	fs := harkFs(t)
+	_, err := runFs(t, fs, "new", "add-widgets", "--title", "Add widgets",
+		"--pr-url", "https://github.com/stripe/stripe-go/pull/1", "--effective-date", "2024-02-28")
+	require.NoError(t, err)
+	paths, err := afero.Glob(fs, ".hark/changes/2024-02-28_*_add-widgets.change.md")
+	require.NoError(t, err)
+	require.Len(t, paths, 1)
+
+	_, err = runFs(t, fs, "release", "1.1.0", "--effective-date", "2024-02-29")
+	require.NoError(t, err)
+	out, err := afero.ReadFile(fs, "CHANGELOG.md")
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "1.1.0 - 2024-02-29")
+
+	_, err = runFs(t, fs, "release", "1.1.0", "--effective-date", "2024-03-01")
+	require.ErrorContains(t, err, "released_on")
+}
+
+func TestInvalidEffectiveDate(t *testing.T) {
+	for _, command := range [][]string{{"new", "add-widgets"}, {"release", "1.1.0"}} {
+		for _, date := range []string{"", "2025-02-29", "2024-02-29T00:00:00Z"} {
+			_, err := runFs(t, harkFs(t), append(command, "--effective-date", date)...)
+			require.ErrorContains(t, err, "invalid --effective-date")
+		}
+	}
+}
+
 func TestNewRejectsBothBodyFlags(t *testing.T) {
 	_, err := runFs(t, harkFs(t), "new", "add-widgets",
 		"--title", "Add widgets", "--body", "inline", "--body-file", "diff.txt")

@@ -73,12 +73,11 @@ Provide exactly one of `metadata.language` or `metadata.repository`.
 
 #### Reproducible dates
 
-`hark release` uses today's date for the release ledger, and `hark new` uses it in the changefile name. To reproduce generated files on a later day, set `SOURCE_DATE_EPOCH` to the original preparation time as a nonnegative integer in Unix seconds. Both commands use the UTC date of that timestamp.
-
-For example, to prepare a release dated January 1, 2025:
+`hark release` uses today's date in `.hark/releases.json`, and `hark new` uses it in the changefile name. Pass `--effective-date YYYY-MM-DD` to use a specific date instead.
 
 ```sh
-SOURCE_DATE_EPOCH=1735689600 hark release 1.2.3
+hark new add-widgets --effective-date 2025-01-01
+hark release 1.2.3 --effective-date 2025-01-01
 ```
 
 ## Writing a great changelog
