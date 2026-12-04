@@ -2,7 +2,9 @@ package changelog
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/stripe/hark/changefile"
+	"github.com/stripe/hark/releases"
 )
 
 // the title written when the author gave nothing to use as one. Deliberately fails [Validate] so all of our changes are well-named.
@@ -65,6 +68,12 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 			return "", err
 		}
 	}
+	// Both the changefile and the migration guide are written under .hark/, so a link there
+	// could put them outside the repo.
+	if err := rejectSymlinks(opts); err != nil {
+		return "", err
+	}
+
 	// Only call out to `gh` if it could fill in information we don't already have
 	if draft.Title == "" || draft.PRUrl == "" {
 		pr, lookupErr := newOpts.PRs.CurrentPR(ctx)
@@ -129,6 +138,18 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 		return "", err
 	}
 
+	// A breaking change fails the require-migration-guide check until a guide is touched,
+	// so point the author at the one this change belongs in.
+	var guide string
+	if draft.Level() == changefile.SemverLevelMajor {
+		if guide, err = seedGuideForMajorChange(opts); err != nil {
+			// Not fatal: the changefile is already written.
+			if _, err := fmt.Fprintf(opts.Out, "warning: could not seed a migration guide (%v)\n", err); err != nil {
+				return "", err
+			}
+		}
+	}
+
 	// Every default that stood in for something only the author can supply, said while
 	// they are still looking at the terminal rather than left for CI to raise.
 	var todo []string
@@ -142,12 +163,37 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 		todo = append(todo, fmt.Sprintf("put your username in place of %q, since $USER was empty", changefile.UnknownUser))
 	}
 
+	if guide != "" {
+		todo = append(todo, fmt.Sprintf("explain how to upgrade past this breaking change in %s", guide))
+	}
+
 	for _, note := range todo {
 		if _, err := fmt.Fprintf(opts.Out, "  - %s\n", note); err != nil {
 			return "", err
 		}
 	}
 	return path, nil
+}
+
+func seedGuideForMajorChange(opts Options) (string, error) {
+	releaseFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		return "", err
+	}
+	// non-SDKs don't have the same migration guide setup
+	if !releaseFile.IsSDK() {
+		return "", nil
+	}
+
+	latest := releaseFile.Latest(releases.ChannelGA)
+	if latest == nil {
+		return "", nil
+	}
+
+	return seedNextMigrationGuide(opts, latest.Version)
 }
 
 // supplement `draft` with data from a `pr`
