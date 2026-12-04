@@ -82,7 +82,7 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	}
 
 	if releaseFile.IsSDK() {
-		if seedErr := seedNextMigrationGuide(opts, entry.Version); seedErr != nil {
+		if _, seedErr := seedNextMigrationGuide(opts, entry.Version); seedErr != nil {
 			if _, err := fmt.Fprintf(opts.Out, "warning: failed to proactively create the next migration guide (%v); you can safely ignore this. The release was not affected\n", seedErr); err != nil {
 				return err
 			}
@@ -103,11 +103,12 @@ See: https://github.com/stripe/hark#writing-a-great-migration-guide
 -->
 `
 
-// in general, we always want the next migration guide available, so we create it proactively when we're making releases
-func seedNextMigrationGuide(opts Options, version string) error {
+// in general, we always want the next migration guide available, so we create it proactively when we're making releases.
+// It returns the guide's path, whether or not it was just written, or "" for a version that isn't GA.
+func seedNextMigrationGuide(opts Options, version string) (string, error) {
 	// only write a new migration guides for GA
 	if channel, _ := releases.Channel(version); channel != releases.ChannelGA {
-		return nil
+		return "", nil
 	}
 
 	major, _ := releases.Major(version)
@@ -116,23 +117,23 @@ func seedNextMigrationGuide(opts Options, version string) error {
 
 	exists, err := afero.Exists(opts.Fs, path)
 	if err != nil {
-		return fmt.Errorf("checking %s: %w", path, err)
+		return "", fmt.Errorf("checking %s: %w", path, err)
 	}
 	if exists {
-		return nil
+		return path, nil
 	}
 
 	dir := opts.migrationGuidesDir()
 	if err := opts.Fs.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("creating %s: %w", dir, err)
+		return "", fmt.Errorf("creating %s: %w", dir, err)
 	}
 	guide := fmt.Sprintf(migrationGuideTemplate, next, next)
 	if err := afero.WriteFile(opts.Fs, path, []byte(guide), 0644); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
+		return "", fmt.Errorf("writing %s: %w", path, err)
 	}
 
 	_, err = fmt.Fprintf(opts.Out, "proactively seeded the %s migration guide\n", path)
-	return err
+	return path, err
 }
 
 // reportIntro says whether this release has an introduction, and where one would
