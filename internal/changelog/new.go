@@ -68,6 +68,12 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 			return "", err
 		}
 	}
+	// Both the changefile and the migration guide are written under .hark/, so a link there
+	// could put them outside the repo.
+	if err := rejectSymlinks(opts); err != nil {
+		return "", err
+	}
+
 	// Only call out to `gh` if it could fill in information we don't already have
 	if draft.Title == "" || draft.PRUrl == "" {
 		pr, lookupErr := newOpts.PRs.CurrentPR(ctx)
