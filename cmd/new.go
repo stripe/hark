@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -17,6 +18,7 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 		draft    changefile.Changefile
 		bodyFile string
 		user     string
+		dateFlag func() (*time.Time, error)
 	)
 
 	cmd := &cobra.Command{
@@ -40,7 +42,15 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 				newOpts.Slug = args[0]
 			}
 
-			_, err := changelog.New(cmd.Context(), g.options(cmd), draft, newOpts)
+			opts := g.options(cmd)
+			date, err := dateFlag()
+			if err != nil {
+				return err
+			}
+			if date != nil {
+				opts.Now = func() time.Time { return *date }
+			}
+			_, err = changelog.New(cmd.Context(), opts, draft, newOpts)
 			return err
 		}),
 	}
@@ -59,6 +69,8 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 	f.StringVar(&draft.Body, "body", "", "markdown to nest under the changelog bullet. Mutually exclusive with --body-file")
 	f.StringVar(&bodyFile, "body-file", "", "file to read the body from.  Mutually exclusive with --body")
 	f.StringVar(&user, "user", "", "who to attribute the change to (defaults to $USER)")
+
+	dateFlag = effectiveDateFlag(cmd, "Date in the changefile name")
 
 	return cmd
 }
