@@ -40,12 +40,22 @@ prepare() {
   bash "$action_script" prepare
 }
 
+date() {
+  [[ "$*" == '-u +%F' ]] || return 1
+  if [[ "$MODE" == update ]]; then
+    printf '%s\n' 2026-09-09
+  else
+    printf '%s\n' 2026-09-10
+  fi
+}
+export -f date
+
 prepare_release() {
   jq -e 'map(.root) == [".", "packages/syntax"] and all(.[]; .changefiles == [".hark/changes/pending.change.md"])' "$1" >/dev/null
-  [[ $# == 1 ]]
+  [[ $# == 2 ]]
   printf '1.0.1\n' > version
   printf '1.0.1\n' > packages/binaries/version
-  printf '%s\n' "$SOURCE_DATE_EPOCH" > prepared-epoch
+  printf '%s\n' "$2" > prepared-date
 }
 export -f prepare_release
 
@@ -60,7 +70,8 @@ prepare
 
 PREPARE_COMMAND=prepare_release
 prepare
-prepared_epoch=$(sed -n 's/^epoch=//p' "$GITHUB_OUTPUT")
+prepared_date=$(sed -n 's/^effective-date=//p' "$GITHUB_OUTPUT")
+[[ "$prepared_date" == 2026-09-09 ]]
 prepared_tree=$(sed -n 's/^tree=//p' "$GITHUB_OUTPUT")
 summary_path=$(sed -n 's/^summary-path=//p' "$GITHUB_OUTPUT")
 diff -u - "$summary_path" <<'SUMMARY'
@@ -70,7 +81,7 @@ diff -u - "$summary_path" <<'SUMMARY'
 - <code>core</code> at <code>1.0.1</code>
 SUMMARY
 export HEAD_SHA
-HEAD_SHA=$(GIT_AUTHOR_DATE="@$prepared_epoch +0000" git commit-tree "$prepared_tree" -p "$base_commit" -m 'Version packages')
+HEAD_SHA=$(GIT_AUTHOR_DATE="$prepared_date 00:00:00 +0000" git commit-tree "$prepared_tree" -p "$base_commit" -m 'Version packages')
 git restore --source="$base_commit" --staged --worktree -- .
 
 MODE=check
