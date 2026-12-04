@@ -7,10 +7,10 @@ inputs:
     default: update
   prepare-command:
     description: >-
-      Trusted shell command run in the clean base checkout with the pending-change JSON file
-      and the skip file as positional arguments. Generate release files in the working copy
-      without committing. To skip a package, append its configured name to the skip file
-      and leave its release files untouched. No working copy changes means no release PR.
+      Trusted shell command run in the clean base checkout with one positional argument:
+      the path to a JSON file listing Hark roots with pending changes and their changefile paths.
+      Generate release files in the working copy without committing. No working copy changes
+      means no release PR.
     required: true
   pr-body:
     description: Initial body text for the release PR, before the generated package summary
