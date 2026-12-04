@@ -592,6 +592,33 @@ func TestValidate_AcceptsAReleaseWithNoDate(t *testing.T) {
 	assert.Contains(t, out, "validated 1 changefiles")
 }
 
+// Only SDKs release on channels, so another repo can mix GA and prerelease versions.
+func TestValidate_RepositoryAcceptsAnyVersion(t *testing.T) {
+	fs := buildFixture(t, `{"metadata":{"repository":"octocat/widgets"},"releases":[`+
+		`{"version":"1.1.0-beta.1","released_on":"2026-02-01"},`+
+		`{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{"2026-01-14_xavdid_add-widgets.change.md": goodChangefile})
+
+	_, err := runValidate(t, fs)
+	require.NoError(t, err)
+}
+
+func TestValidate_RepositoryRejectsAChannel(t *testing.T) {
+	fs := buildFixture(t, `{"metadata":{"repository":"octocat/widgets","channel":"beta"},"releases":[]}`, nil)
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, "metadata.channel is only for SDKs")
+}
+
+// TODO: remove along with the "ga" exception in checkMetadata.
+func TestValidate_RepositoryToleratesLegacyGAChannel(t *testing.T) {
+	fs := buildFixture(t, `{"metadata":{"repository":"octocat/widgets","channel":"ga"},"releases":[]}`, nil)
+
+	_, err := runValidate(t, fs)
+	require.NoError(t, err)
+}
+
 // An intro is the quiet case: it's one short file in a directory release pull requests
 // touch, and build would publish whatever it points at into the changelog.
 func TestValidate_RejectsALinkedIntro(t *testing.T) {
