@@ -679,3 +679,25 @@ func TestRelease_RefusesALinkedReleasesFileWithoutReadingIt(t *testing.T) {
 	assert.Contains(t, err.Error(), "1 files are symbolic links")
 	assert.NotErrorIs(t, err, errFollowedLink)
 }
+
+// Only SDKs release on channels, so another repo can cut GA and prerelease versions alike.
+func TestRelease_RepositoryReleasesAnyChannel(t *testing.T) {
+	for name, metadata := range map[string]string{
+		"no channel": `{"repository":"octocat/widgets"}`,
+		// TODO: remove along with the "ga" exception in checkMetadata.
+		"legacy ga": `{"repository":"octocat/widgets","channel":"ga"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, opts := releaseFixture(t,
+				`{"metadata":`+metadata+`,"releases":[{"version":"1.0.0","released_on":"2026-09-01"}]}`,
+				map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
+
+			require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0-beta.1"}))
+			require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+
+			f := releasedVersions(t, fs)
+			assert.NotNil(t, f.Find("1.1.0-beta.1"))
+			assert.NotNil(t, f.Find("1.1.0"))
+		})
+	}
+}

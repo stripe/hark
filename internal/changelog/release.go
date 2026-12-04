@@ -37,8 +37,8 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		return fmt.Errorf("not releasing %s: %w", release.Version, err)
 	}
 
-	// ensure the channel matches the file we're writing into
-	if fileChannel := releaseFile.Metadata.Channel; versionChannel != fileChannel {
+	// ensure the channel matches the SDK branch we're writing into; other repos have no channel
+	if fileChannel := releaseFile.Metadata.Channel; releaseFile.IsSDK() && versionChannel != fileChannel {
 		return fmt.Errorf("%s is a %s version, but %s records %s releases",
 			release.Version, versionChannel, releaseFile.SourcePath, fileChannel)
 	}
