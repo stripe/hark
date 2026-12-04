@@ -42,8 +42,6 @@ hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")
 
 Set `{"changelog":{"hideEmptyReleases":true}}` in `.hark/config.json` to omit released versions that have no changes, visible intro, or API pin notice. This does not remove them from the release ledger. The setting is optional and defaults to `false`. A package in a Git repository inherits the root config if it has no local config of its own.
 
-`hark release` and `hark new` use the current date by default. To reproduce a release proposal, set `SOURCE_DATE_EPOCH` to its original preparation time in Unix seconds; Hark uses that UTC date. The [release PR action](actions/release-pr/README.md#reproducible-release-dates) sets this variable automatically.
-
 `hark release VERSION` adds a new entry to `releases.json` and populates information (e.g. pinned api version).
 
 Official SDK repositories identify themselves with a recognized language:
@@ -72,6 +70,16 @@ Other GitHub repositories identify themselves explicitly with an `owner/name` re
 ```
 
 Provide exactly one of `metadata.language` or `metadata.repository`.
+
+#### Reproducible dates
+
+`hark release` uses today's date for the release ledger, and `hark new` uses it in the changefile name. To reproduce generated files on a later day, set `SOURCE_DATE_EPOCH` to the original preparation time as a nonnegative integer in Unix seconds. Both commands use the UTC date of that timestamp.
+
+For example, to prepare a release dated January 1, 2025:
+
+```sh
+SOURCE_DATE_EPOCH=1735689600 hark release 1.2.3
+```
 
 ## Writing a great changelog
 
