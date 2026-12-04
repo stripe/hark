@@ -48,11 +48,9 @@ case "$1" in
     base_tree=$(git rev-parse 'HEAD^{tree}')
     if [[ "$MODE" == check ]]; then
       [[ $(git rev-list --parents -n 1 "$HEAD_SHA") == "$HEAD_SHA $BASE_SHA" ]] || fail 'The proposed commit must have the checked-out base as its only parent'
-      export SOURCE_DATE_EPOCH
-      SOURCE_DATE_EPOCH=$(git show -s --format=%at "$HEAD_SHA")
+      effective_date=$(git show -s --format=%as "$HEAD_SHA")
     else
-      export SOURCE_DATE_EPOCH
-      SOURCE_DATE_EPOCH=$(date +%s)
+      effective_date=$(date -u +%F)
     fi
     pending=$(mktemp "$RUNNER_TEMP/hark-pending.XXXXXXXX")
     configs=$(mktemp "$RUNNER_TEMP/hark-configs.XXXXXXXX")
@@ -93,7 +91,7 @@ case "$1" in
           jq -c --arg version "$version" '. + {version: $version}' <<< "$package" >> "$before"
         done < <(jq -c '.[]' <<< "$packages")
       fi
-      bash -euo pipefail -c "$PREPARE_COMMAND"' "$@"' hark-prepare "$pending"
+      bash -euo pipefail -c "$PREPARE_COMMAND"' "$@"' hark-prepare "$pending" "$effective_date"
     fi
     [[ $(git rev-parse HEAD) == "$BASE_SHA" ]] || fail 'The prepare command must not commit'
     git add -A
@@ -118,7 +116,7 @@ case "$1" in
       output summary-path "$summary"
     fi
     output base-sha "$BASE_SHA"
-    output epoch "$SOURCE_DATE_EPOCH"
+    output effective-date "$effective_date"
     output tree "$generated_tree"
     output base-tree "$base_tree"
     ;;
@@ -159,7 +157,7 @@ case "$1" in
       existing=''
     fi
     if [[ "$existing" != "$TREE"$'\t'"$BASE_SHA" ]]; then
-      commit=$(GIT_AUTHOR_DATE="@$EPOCH +0000" GIT_COMMITTER_DATE="@$EPOCH +0000" \
+      commit=$(GIT_AUTHOR_DATE="$EFFECTIVE_DATE 00:00:00 +0000" \
         git -c user.name='Release automation' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
         commit-tree "$TREE" -p "$BASE_SHA" -m "$title")
       git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push \

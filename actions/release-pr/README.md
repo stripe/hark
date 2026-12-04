@@ -2,7 +2,7 @@
 
 Check out the base commit with `persist-credentials: false`, install Hark and any dependencies, then call the action with `prepare-command` and a PR creator `token`. The action maintains one **Version packages** PR on its reserved `head-branch`. Set `expected-creator` to reject an existing PR with a different author. Serialize calls that update or approve that PR. The action leaves a PR alone once auto-merge is enabled.
 
-A Hark root opts in with a tracked `.hark/config.json` containing its own `release` object. The action runs `hark changes --unreleased` in each opted-in root. If any root has pending entries, the action calls the preparation command once with the path to a JSON file containing an array of `{root, changefiles}` objects. `root` is relative to the repository checkout (`.` for the root); `changefiles` are paths relative to that root.
+A Hark root opts in with a tracked `.hark/config.json` containing its own `release` object. The action runs `hark changes --unreleased` in each opted-in root. If any root has pending entries, the action calls the preparation command once with two arguments: the path to a JSON file containing an array of `{root, changefiles}` objects, and the effective date in `YYYY-MM-DD` format. `root` is relative to the repository checkout (`.` for the root); `changefiles` are paths relative to that root.
 
 Generate the release files in the working tree without committing. The Git tree determines what goes into the PR. If the tree is unchanged, the action closes an existing release proposal or leaves the branch alone when there isn't one.
 
@@ -12,4 +12,4 @@ For validation, pass `mode: check` and the full `head-sha`. Fetch both revisions
 
 ## Reproducible release dates
 
-The action supplies `SOURCE_DATE_EPOCH` to `prepare-command` as Unix seconds. In `update` mode, it uses the preparation time and records it as the release proposal commit's author timestamp when it writes that commit. In `check` mode, it reads that timestamp back from the proposal commit. [Hark uses its UTC date](../../README.md#reproducible-dates) when writing the release ledger, so a check run the next day can still reproduce the same files. If your preparation command writes any other dates or timestamps into release files, derive them from `SOURCE_DATE_EPOCH` too.
+In `update` mode, the effective date is today's UTC date. The action records it in the proposal commit's author date. In `check` mode, it reads the date from that commit so preparation can reproduce the same files on a later day. Pass the date as [`--effective-date`](../../README.md#reproducible-dates) to `hark release` and to `hark new` if preparation generates changefiles.
