@@ -42,57 +42,21 @@ prepare() {
 
 prepare_release() {
   jq -e 'map(.root) == [".", "packages/syntax"] and all(.[]; .changefiles == [".hark/changes/pending.change.md"])' "$1" >/dev/null
-  [[ ! -s "$2" ]]
-  printf 'syntax\n' >> "$2"
+  [[ $# == 1 ]]
   printf '1.0.1\n' > version
   printf '1.0.1\n' > packages/binaries/version
   printf '%s\n' "$SOURCE_DATE_EPOCH" > prepared-epoch
 }
-prepare_skipped() {
-  printf 'core\nsyntax\n' >> "$2"
-}
-prepare_invalid_skip() {
-  printf 'unknown\n' >> "$2"
-}
-prepare_stamps_skipped() {
-  printf 'syntax\n' >> "$2"
-  mkdir -p packages/syntax/.hark/changes
-  printf 'stamped\n' > packages/syntax/.hark/changes/pending.change.md
-}
-prepare_bumps_skipped() {
-  prepare_release "$@"
-  printf '1.0.1\n' > packages/syntax/version
-}
-export -f prepare_release prepare_skipped prepare_invalid_skip prepare_stamps_skipped prepare_bumps_skipped
+export -f prepare_release
 
 PREPARE_COMMAND=false
 prepare
 [[ $(sed -n 's/^tree=//p' "$GITHUB_OUTPUT") == "$base_tree" ]]
 
 export PENDING=true
-PREPARE_COMMAND=prepare_skipped
+PREPARE_COMMAND=true
 prepare
 [[ $(sed -n 's/^tree=//p' "$GITHUB_OUTPUT") == "$base_tree" ]]
-
-PREPARE_COMMAND=prepare_invalid_skip
-if prepare; then
-  echo 'Prepare accepted an unknown skipped package' >&2
-  exit 1
-fi
-
-PREPARE_COMMAND=prepare_stamps_skipped
-if prepare; then
-  echo 'Prepare accepted a changefile edit in a skipped root' >&2
-  exit 1
-fi
-git restore --source="$base_commit" --staged --worktree -- .
-
-PREPARE_COMMAND=prepare_bumps_skipped
-if prepare; then
-  echo 'Prepare accepted a version bump for a skipped package' >&2
-  exit 1
-fi
-git restore --source="$base_commit" --staged --worktree -- .
 
 PREPARE_COMMAND=prepare_release
 prepare
@@ -104,10 +68,6 @@ diff -u - "$summary_path" <<'SUMMARY'
 
 - <code>binaries</code> at <code>1.0.1</code>
 - <code>core</code> at <code>1.0.1</code>
-
-## Skipped packages
-
-- <code>syntax</code>
 SUMMARY
 export HEAD_SHA
 HEAD_SHA=$(GIT_AUTHOR_DATE="@$prepared_epoch +0000" git commit-tree "$prepared_tree" -p "$base_commit" -m 'Version packages')
@@ -147,7 +107,7 @@ export BASE_SHA="$base_commit" TREE="$prepared_tree" PROPOSAL_BASE_TREE="$base_t
 export OLD_HEAD_SHA="$HEAD_SHA" PR_NUMBER='' FROZEN=false
 bash "$action_script" update
 grep -Fx 'Initial instructions' "$RUNNER_TEMP/pr-body"
-grep -Fx -- '- <code>syntax</code>' "$RUNNER_TEMP/pr-body"
+grep -Fx -- '- <code>core</code> at <code>1.0.1</code>' "$RUNNER_TEMP/pr-body"
 
 PR_NUMBER=42
 bash "$action_script" update
@@ -155,7 +115,7 @@ bash "$action_script" update
 
 printf '\nReviewer notes\n' >> "$RUNNER_TEMP/pr-body"
 SUMMARY_PATH="$RUNNER_TEMP/refreshed-summary"
-sed 's/- <code>syntax<\/code>/None./' "$summary_path" > "$SUMMARY_PATH"
+sed 's/1\.0\.1/1.0.2/g' "$summary_path" > "$SUMMARY_PATH"
 bash "$action_script" update
 diff -u - "$RUNNER_TEMP/pr-body" <<'BODY'
 Initial instructions
@@ -163,12 +123,8 @@ Initial instructions
 <!-- hark-release-summary:start -->
 ## Packages to release
 
-- <code>binaries</code> at <code>1.0.1</code>
-- <code>core</code> at <code>1.0.1</code>
-
-## Skipped packages
-
-None.
+- <code>binaries</code> at <code>1.0.2</code>
+- <code>core</code> at <code>1.0.2</code>
 <!-- hark-release-summary:end -->
 
 Reviewer notes

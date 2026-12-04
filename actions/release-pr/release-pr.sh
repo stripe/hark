@@ -55,7 +55,6 @@ case "$1" in
       SOURCE_DATE_EPOCH=$(date +%s)
     fi
     pending=$(mktemp "$RUNNER_TEMP/hark-pending.XXXXXXXX")
-    skipped=$(mktemp "$RUNNER_TEMP/hark-skipped.XXXXXXXX")
     configs=$(mktemp "$RUNNER_TEMP/hark-configs.XXXXXXXX")
     git ls-files -z -- '.hark/config.json' ':(glob)**/.hark/config.json' > "$configs"
     roots='[]'
@@ -94,26 +93,11 @@ case "$1" in
           jq -c --arg version "$version" '. + {version: $version}' <<< "$package" >> "$before"
         done < <(jq -c '.[]' <<< "$packages")
       fi
-      bash -euo pipefail -c "$PREPARE_COMMAND"' "$@"' hark-prepare "$pending" "$skipped"
+      bash -euo pipefail -c "$PREPARE_COMMAND"' "$@"' hark-prepare "$pending"
     fi
     [[ $(git rev-parse HEAD) == "$BASE_SHA" ]] || fail 'The prepare command must not commit'
     git add -A
     generated_tree=$(git write-tree)
-    skipped_names='[]'
-    while IFS= read -r name || [[ -n "$name" ]]; do
-      jq -e --arg name "$name" 'any(.[]; .name == $name)' <<< "$packages" >/dev/null || fail "Unknown skipped package: $name"
-      skipped_names=$(jq -ce --arg name "$name" '. + [$name]' <<< "$skipped_names")
-      printf 'Skipping release of %s\n' "$name"
-    done < "$skipped"
-    skipped_roots=$(mktemp "$RUNNER_TEMP/hark-skipped-roots.XXXXXXXX")
-    jq -jr --argjson skipped "$skipped_names" '
-      group_by(.root)[] | select(all(.[]; .name as $name | $skipped | index($name) != null))
-      | .[0].root, "\u0000"
-    ' <<< "$packages" > "$skipped_roots"
-    while IFS= read -r -d '' root; do
-      git --literal-pathspecs diff --cached --quiet -- "$root/.hark/changes" "$root/.hark/releases.json" \
-        || fail "Preparation changed Hark release records for skipped root: $root"
-    done < "$skipped_roots"
     if [[ "$MODE" == check ]]; then
       [[ "$generated_tree" != "$base_tree" ]] || fail 'No release changes were generated'
       [[ "$generated_tree" == "$(git rev-parse "$HEAD_SHA^{tree}")" ]] || fail 'Release PR does not match the generated release tree'
@@ -121,19 +105,15 @@ case "$1" in
       releases=$(mktemp "$RUNNER_TEMP/hark-releases.XXXXXXXX")
       while IFS= read -r package; do
         version=$(read_version "$package")
-        jq -ce --arg version "$version" --argjson skipped "$skipped_names" '
-          .name as $name | ($skipped | index($name) != null) as $skip
-          | if $skip and .version != $version then error("Preparation bumped skipped package: " + $name)
-            else {name, version: $version, skipped: $skip, changed: (.version != $version)} end
-        ' <<< "$package" >> "$releases"
+        jq -ce --arg version "$version" '{name, version: $version, changed: (.version != $version)}' \
+          <<< "$package" >> "$releases"
       done < "$before"
       summary=$(mktemp "$RUNNER_TEMP/hark-summary.XXXXXXXX")
       jq -rs '
         def code: "<code>" + @html + "</code>";
         def bullets: if length == 0 then "None." else join("\n") end;
         sort_by(.name)
-        | ["## Packages to release", "", (map(select(.changed) | "- \(.name | code) at \(.version | code)") | bullets),
-           "", "## Skipped packages", "", (map(select(.skipped) | "- \(.name | code)") | bullets)] | join("\n")
+        | ["## Packages to release", "", (map(select(.changed) | "- \(.name | code) at \(.version | code)") | bullets)] | join("\n")
       ' "$releases" > "$summary"
       output summary-path "$summary"
     fi
