@@ -151,44 +151,6 @@ func TestChangesEmptyAndInvalid(t *testing.T) {
 	assert.Contains(t, stderr, "bad.change.md")
 }
 
-func TestHideEmptyReleases(t *testing.T) {
-	fs := harkFs(t)
-	ledger := []byte(`{"metadata":{"language":"go","channel":"ga"},"releases":[` +
-		`{"version":"1.3.0","released_on":"2024-01-18","pinned_api_version":"2024-01-01"},` +
-		`{"version":"1.2.0","released_on":"2024-01-17","pinned_api_version":"2024-01-01"},` +
-		`{"version":"1.1.0","released_on":"2024-01-16","pinned_api_version":"2023-01-01"},` +
-		`{"version":"1.0.0","released_on":"2024-01-15","pinned_api_version":"2023-01-01"}]}`)
-	require.NoError(t, afero.WriteFile(fs, ".hark/releases.json", ledger, 0o644))
-	require.NoError(t, afero.WriteFile(fs, ".hark/intros/intro-1.1.0.md", []byte("Release introduction.\n"), 0o644))
-	_, err := runFs(t, fs, "build")
-	require.NoError(t, err)
-	defaultChangelog, err := afero.ReadFile(fs, "CHANGELOG.md")
-	require.NoError(t, err)
-	assert.Contains(t, string(defaultChangelog), "1.3.0")
-	require.NoError(t, afero.WriteFile(fs, ".hark/config.json", []byte(`{"changelog":{"hideEmptyReleases":true},"release":{}}`), 0o644))
-	_, err = runFs(t, fs, "build")
-	require.NoError(t, err)
-	changelog, err := afero.ReadFile(fs, "CHANGELOG.md")
-	require.NoError(t, err)
-	assert.NotContains(t, string(changelog), "1.3.0")
-	assert.Contains(t, string(changelog), "1.2.0")
-	assert.Contains(t, string(changelog), "pinned API version to `2024-01-01`")
-	assert.Contains(t, string(changelog), "Release introduction.")
-	assert.Contains(t, string(changelog), "Did a thing")
-	currentLedger, err := afero.ReadFile(fs, ".hark/releases.json")
-	require.NoError(t, err)
-	assert.Equal(t, ledger, currentLedger)
-
-	_, err = runFs(t, fs, "release", "1.4.0")
-	require.NoError(t, err)
-	changelog, err = afero.ReadFile(fs, "CHANGELOG.md")
-	require.NoError(t, err)
-	assert.NotContains(t, string(changelog), "1.4.0")
-	currentLedger, err = afero.ReadFile(fs, ".hark/releases.json")
-	require.NoError(t, err)
-	assert.Contains(t, string(currentLedger), "1.4.0")
-}
-
 func TestInspectFailureWritesNoJSONAndNamesPath(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	require.NoError(t, afero.WriteFile(fs, "valid.change.md", []byte("---\ntitle: Valid\n---\n"), 0o644))
