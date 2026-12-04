@@ -58,14 +58,13 @@ Other GitHub repositories identify themselves explicitly with an `owner/name` re
 ```json
 {
   "metadata": {
-    "repository": "octocat/widgets",
-    "channel": "ga"
+    "repository": "octocat/widgets"
   },
   "releases": []
 }
 ```
 
-Provide exactly one of `metadata.language` or `metadata.repository`.
+Provide exactly one of `metadata.language` or `metadata.repository`. Only SDKs have a `channel` (`ga`, `beta`, or `private-preview`), which every release's version has to match; other repositories leave it off and can release any valid version.
 
 ## Writing a great changelog
 

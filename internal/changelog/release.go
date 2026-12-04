@@ -37,8 +37,8 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		return fmt.Errorf("not releasing %s: %w", release.Version, err)
 	}
 
-	// ensure the channel matches the file we're writing into
-	if fileChannel := releaseFile.Metadata.Channel; versionChannel != fileChannel {
+	// ensure the channel matches the SDK branch we're writing into; other repos have no channel
+	if fileChannel := releaseFile.Metadata.Channel; releaseFile.IsSDK() && versionChannel != fileChannel {
 		return fmt.Errorf("%s is a %s version, but %s records %s releases",
 			release.Version, versionChannel, releaseFile.SourcePath, fileChannel)
 	}
@@ -81,7 +81,7 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		return err
 	}
 
-	if releaseFile.Metadata.Language != "" {
+	if releaseFile.IsSDK() {
 		if seedErr := seedNextMigrationGuide(opts, entry.Version); seedErr != nil {
 			if _, err := fmt.Fprintf(opts.Out, "warning: failed to proactively create the next migration guide (%v); you can safely ignore this. The release was not affected\n", seedErr); err != nil {
 				return err

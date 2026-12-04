@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [#15](https://github.com/stripe/hark/pull/15) add validation that forbids `metadata.channel` inside the `releases.json` file unless `metadata.language` is an SDK
+  - there's a temporary exception for existing files which set `metatdata.channel` to `"ga"`, but that will be removed as soon as known non-sdk callers have dropped the field
+
 ### CLI
 
 - [#9](https://github.com/stripe/hark/pull/9) `hark validate` and `hark release` fail if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
