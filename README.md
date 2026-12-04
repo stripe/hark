@@ -40,8 +40,6 @@ hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")
 
 ### Releasing versions
 
-Set `{"changelog":{"hideEmptyReleases":true}}` in `.hark/config.json` to omit released versions that have no changes, visible intro, or API pin notice. This does not remove them from the release ledger. The setting is optional and defaults to `false`. A package in a Git repository inherits the root config if it has no local config of its own.
-
 `hark release VERSION` adds a new entry to `releases.json` and populates information (e.g. pinned api version).
 
 Official SDK repositories identify themselves with a recognized language:

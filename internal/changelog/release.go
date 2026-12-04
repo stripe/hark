@@ -25,6 +25,7 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	if release.Version == "" {
 		return errors.New("release version is required")
 	}
+
 	versionChannel, ok := releases.Channel(release.Version)
 	if !ok {
 		return fmt.Errorf("%q is not a valid version: %s", release.Version, versionFormatHint)
@@ -34,10 +35,6 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	validChangefiles, releaseFile, err := validate(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("not releasing %s: %w", release.Version, err)
-	}
-	config, err := readChangelogConfig(opts)
-	if err != nil {
-		return err
 	}
 
 	// ensure the channel matches the file we're writing into
@@ -92,7 +89,7 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		}
 	}
 
-	return buildWithConfig(ctx, opts, config)
+	return Build(ctx, opts)
 }
 
 const migrationGuideTemplate = `# Migration guide for v%d
