@@ -46,7 +46,8 @@ type Release struct {
 type Metadata struct {
 	Language   string `json:"language,omitempty"`
 	Repository string `json:"repository,omitempty"`
-	Channel    string `json:"channel"`
+	// only SDKs have one
+	Channel string `json:"channel,omitempty"`
 }
 
 // File is the parsed contents of a releases JSON file. Versions are ordered by release date descending (ties broken by higher semver version first)

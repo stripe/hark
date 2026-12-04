@@ -698,6 +698,13 @@ func TestRelease_RepositoryReleasesAnyChannel(t *testing.T) {
 			f := releasedVersions(t, fs)
 			assert.NotNil(t, f.Find("1.1.0-beta.1"))
 			assert.NotNil(t, f.Find("1.1.0"))
+
+			// writing the file back doesn't add a channel that wasn't there
+			if name == "no channel" {
+				data, err := afero.ReadFile(fs, versionsFixturePath)
+				require.NoError(t, err)
+				assert.NotContains(t, string(data), `"channel"`)
+			}
 		})
 	}
 }
