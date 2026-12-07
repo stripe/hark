@@ -127,3 +127,10 @@ func TestFind_ReturnsMutableEntry(t *testing.T) {
 
 	assert.Equal(t, "3.10", vf.Releases[0].MinimumRuntimeVersion)
 }
+
+func TestIsSDK(t *testing.T) {
+	assert.True(t, (&File{Metadata: Metadata{Language: "go", Channel: ChannelGA}}).IsSDK())
+	assert.False(t, (&File{Metadata: Metadata{Repository: "octocat/widgets"}}).IsSDK())
+	// an empty metadata block is no SDK, even with a channel
+	assert.False(t, (&File{Metadata: Metadata{Channel: ChannelGA}}).IsSDK())
+}

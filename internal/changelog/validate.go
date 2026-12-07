@@ -145,7 +145,7 @@ func firstFew(versions []string) string {
 }
 
 // checks the values in the top-level `metadata` property, that every release is a
-// version hark can read, and that all of them match the file's channel
+// version hark can read, and that all of them match an SDK's channel
 func checkMetadata(releasesFile *releases.File) []fileReport {
 	if releasesFile == nil {
 		return nil
@@ -154,26 +154,36 @@ func checkMetadata(releasesFile *releases.File) []fileReport {
 	var errs []error
 	language := releasesFile.Metadata.Language
 	repo := releasesFile.Metadata.Repository
+	channel := releasesFile.Metadata.Channel
+	// only SDKs release on channels; other repos can release any valid version
+	channelKnown := releasesFile.IsSDK() && slices.Contains(releases.Channels, channel)
+
 	switch {
 	case language == "" && repo == "":
 		errs = append(errs, errors.New("exactly one of metadata.language or metadata.repository is required, but both are missing"))
 	case language != "" && repo != "":
 		errs = append(errs, errors.New("exactly one of metadata.language or metadata.repository is required, but both are present"))
-	case language != "" && !slices.Contains(sdkLanguages, language):
-		errs = append(errs, fmt.Errorf("metadata.language %q is not one of: %s",
-			language, strings.Join(sdkLanguages, ", ")))
-	case repo != "" && !repositoryRegex.MatchString(repo):
-		errs = append(errs, fmt.Errorf("metadata.repository %q is not formatted as owner/name", repo))
-	}
-
-	channel := releasesFile.Metadata.Channel
-	channelKnown := slices.Contains(releases.Channels, channel)
-	switch {
-	case channel == "":
-		errs = append(errs, errors.New("metadata.channel is required, but missing"))
-	case !channelKnown:
-		errs = append(errs, fmt.Errorf("metadata.channel %q is not one of: %s",
-			channel, strings.Join(releases.Channels, ", ")))
+	case releasesFile.IsSDK():
+		if !slices.Contains(sdkLanguages, language) {
+			errs = append(errs, fmt.Errorf("metadata.language %q is not one of: %s",
+				language, strings.Join(sdkLanguages, ", ")))
+		}
+		switch {
+		case channel == "":
+			errs = append(errs, errors.New("metadata.channel is required, but missing"))
+		case !channelKnown:
+			errs = append(errs, fmt.Errorf("metadata.channel %q is not one of: %s",
+				channel, strings.Join(releases.Channels, ", ")))
+		}
+	default: // another repository
+		if !repositoryRegex.MatchString(repo) {
+			errs = append(errs, fmt.Errorf("metadata.repository %q is not formatted as owner/name", repo))
+		}
+		// TODO: drop the "ga" exception soon. Repositories used to require a channel, and
+		// sdk-codegen's two releases.json files still set it.
+		if channel != "" && channel != releases.ChannelGA {
+			errs = append(errs, errors.New("metadata.channel is only for SDKs (metadata.language)"))
+		}
 	}
 
 	// check each release's version for validity and that it's in the right channel
