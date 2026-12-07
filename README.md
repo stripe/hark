@@ -19,7 +19,9 @@ Each user-facing PR needs a corresponding `.change.md` file. Create one by runni
 
 ### Inspecting changefile semver levels
 
-Automation can inspect explicitly selected changefiles with Hark's own front-matter parser:
+Use `hark changes --unreleased` or `hark changes --release 1.2.3` to list changefiles in the current Hark root. The result is a sorted JSON array of relative paths. A release recorded in `.hark/releases.json` with no changefiles returns `[]`; an unknown release returns an error.
+
+Automation can pass those paths to `hark inspect`, or inspect explicitly selected changefiles with Hark's own front-matter parser:
 
 ```sh
 hark inspect .hark/changes/example.change.md
@@ -65,6 +67,15 @@ Other GitHub repositories identify themselves explicitly with an `owner/name` re
 ```
 
 Provide exactly one of `metadata.language` or `metadata.repository`. Only SDKs have a `channel` (`ga`, `beta`, or `private-preview`), which every release's version has to match; other repositories leave it off and can release any valid version.
+
+#### Reproducible dates
+
+`hark release` uses today's date in `.hark/releases.json`, and `hark new` uses it in the changefile name. Pass `--effective-date YYYY-MM-DD` to use a specific date instead.
+
+```sh
+hark new add-widgets --effective-date 2025-01-01
+hark release 1.2.3 --effective-date 2025-01-01
+```
 
 ## Writing a great changelog
 

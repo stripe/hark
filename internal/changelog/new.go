@@ -33,6 +33,8 @@ Some examples:
 type NewOptions struct {
 	// the short phrase in the filename, used for uniqueness and searchability. The default fails in [Validate] so it's replaced with something good.
 	Slug string
+	// The date in the changefile name, as YYYY-MM-DD. Defaults to today.
+	Date string
 	// used by the auto PRs because they write the diff to disk before use
 	BodyPath string
 	// who to attribute the change to. Defaults to the current user. Automation should pass it explicitly, since $USER isn't useful in CI
@@ -116,7 +118,11 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 		return "", fmt.Errorf("creating %s: %w", dir, err)
 	}
 
-	path, err := newPath(opts, dir, opts.today(), user, slug)
+	date := newOpts.Date
+	if date == "" {
+		date = opts.today()
+	}
+	path, err := newPath(opts, dir, date, user, slug)
 	if err != nil {
 		return "", err
 	}

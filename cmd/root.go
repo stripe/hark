@@ -52,6 +52,7 @@ func newRootCmd(version string, fs afero.Fs) *cobra.Command {
 		newBuildCmd(g),
 		newValidateCmd(g),
 		newInspectCmd(g),
+		newChangesCmd(g),
 	)
 
 	return root
