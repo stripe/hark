@@ -11,6 +11,8 @@
 
 ### Github Actions
 
+- The `checks` and `require-changefile` actions accept a `skip-changefile` input (default `'false'`). Exactly `'true'` or a checked description checkbox skips only the new-changefile requirement; `require-changefile` reports either opt-out in its `skipped` output.
+
 - [#4](https://github.com/stripe/hark/pull/4) the `require-migration-guide` action ignores `semver_level: major` changefiles that already have a `released_in_version`, so backfilling release history doesn't demand a migration guide
 - [#5](https://github.com/stripe/hark/pull/5) the `require-migration-guide` action can be skipped by checking a `skip-migration-guide` box in the PR description, like `skip-changefile`
 - [#6](https://github.com/stripe/hark/pull/6) the `checks`, `require-changefile`, `require-migration-guide`, and `validate-changefiles` actions take a `working-directory` input, for repos whose `.hark` directory isn't at the root
