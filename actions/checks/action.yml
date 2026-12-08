@@ -22,6 +22,9 @@ description: "Run all the changelog-specific validation a PR might need"
 # declare its own triggers.
 
 inputs:
+  skip-changefile:
+    description: "Skip only the new-changefile requirement when exactly 'true'; a checked checkbox also skips it"
+    default: 'false'
   working-directory:
     description: "Directory containing the `.hark` directory, relative to the repo root"
     default: "."
@@ -33,6 +36,7 @@ runs:
     - uses: $/actions/require-changefile
       with:
         working-directory: ${{ inputs.working-directory }}
+        skip-changefile: ${{ inputs.skip-changefile }}
     - uses: $/actions/require-migration-guide
       with:
         working-directory: ${{ inputs.working-directory }}
