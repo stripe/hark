@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
+
+_released `2026-12-09`_
 
 - [#15](https://github.com/stripe/hark/pull/15) add validation that forbids `metadata.channel` inside the `releases.json` file unless `metadata.language` is an SDK
   - there's a temporary exception for existing files which set `metatdata.channel` to `"ga"`, but that will be removed as soon as known non-sdk callers have dropped the field
