@@ -85,15 +85,15 @@ func TestBuild_Golden(t *testing.T) {
 ## <a id="2-0-0"></a>2.0.0 - 2024-03-01
 This release changes the pinned API version to 2024-02-01.
 
-* [#42](https://github.com/stripe/stripe-go/pull/42) Add support for widgets
+* [#42](https://github.com/stripe/stripe-go/pull/42) Add support for widgets <!-- .hark/changes/2024-02-28-alice-add-widgets.change.md -->
   - widgets can now be created
   - and destroyed
 
 ### ⚠️ Removed
-* ⚠️ [#41](https://github.com/stripe/stripe-go/pull/41) Remove the gizmo resource
+* ⚠️ [#41](https://github.com/stripe/stripe-go/pull/41) Remove the gizmo resource <!-- .hark/changes/2024-02-27-bob-drop-gizmos.change.md -->
 
 ## <a id="1-0-0"></a>1.0.0 - 2024-01-15
-* Initial release
+* Initial release <!-- .hark/changes/2024-01-14-carol-first.change.md -->
 `
 
 	assert.Equal(t, want, build(t, fs))
@@ -108,7 +108,7 @@ func TestBuild_UnreleasedRendersFirst(t *testing.T) {
 
 	got := build(t, fs)
 	assert.Less(t, strings.Index(got, "## Unreleased"), strings.Index(got, "## <a id=\"1-0-0\"></a>1.0.0"))
-	assert.Contains(t, got, "## Unreleased\n* Not shipped yet\n")
+	assert.Contains(t, got, "## Unreleased\n* Not shipped yet <!-- .hark/changes/2024-02-01-alice-pending.change.md -->\n")
 }
 
 // With nothing unreleased there should be no Unreleased heading at all.
@@ -143,10 +143,10 @@ func TestBuild_MajorChangesAreMarked(t *testing.T) {
 		})
 
 	got := build(t, fs)
-	assert.Contains(t, got, "* ⚠️ Remove the Orders resource\n")
-	assert.Contains(t, got, "* Add widgets\n")
+	assert.Contains(t, got, "* ⚠️ Remove the Orders resource <!-- .hark/changes/a.change.md -->\n")
+	assert.Contains(t, got, "* Add widgets <!-- .hark/changes/b.change.md -->\n")
 	// nothing said, so a patch
-	assert.Contains(t, got, "* Fix retries\n")
+	assert.Contains(t, got, "* Fix retries <!-- .hark/changes/c.change.md -->\n")
 }
 
 // An entry recorded before it ships has no date to put in its heading, and still gets
@@ -155,7 +155,7 @@ func TestBuild_ReleaseWithNoDateHeadsWithJustItsVersion(t *testing.T) {
 	fs := buildFixture(t, `{"releases":[{"version":"1.0.0","released_on":""}]}`,
 		map[string]string{"a.change.md": "---\ntitle: \"Shipped\"\nreleased_in_version: \"1.0.0\"\n---\n"})
 
-	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0\n* Shipped\n")
+	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0\n* Shipped <!-- .hark/changes/a.change.md -->\n")
 }
 
 // Some older changes cite the issue they closed rather than a pull request, and those
@@ -168,9 +168,9 @@ func TestBuild_IssueURLLinksLikeAPullRequest(t *testing.T) {
 		})
 
 	got := build(t, fs)
-	assert.Contains(t, got, "* [#7](https://github.com/stripe/stripe-go/issues/7) Fix retries\n")
+	assert.Contains(t, got, "* [#7](https://github.com/stripe/stripe-go/issues/7) Fix retries <!-- .hark/changes/a.change.md -->\n")
 	// A trailing slash is still a well-formed link, not a URL we could not read a number from.
-	assert.Contains(t, got, "* [#41](https://github.com/stripe/stripe-go/pull/41/) Add widgets\n")
+	assert.Contains(t, got, "* [#41](https://github.com/stripe/stripe-go/pull/41/) Add widgets <!-- .hark/changes/b.change.md -->\n")
 }
 
 // Two versions that differ only in where their dots fall get distinct anchors. GitHub
@@ -241,7 +241,7 @@ func TestBuild_NoIntrosAtAll(t *testing.T) {
 		map[string]string{"a.change.md": "---\ntitle: \"Shipped\"\nreleased_in_version: \"1.0.0\"\n---\n"})
 
 	// No .hark/intros directory exists at all.
-	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\n* Shipped\n")
+	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\n* Shipped <!-- .hark/changes/a.change.md -->\n")
 }
 
 // A trailing newline in the file must not become a blank line in the changelog.
@@ -250,7 +250,7 @@ func TestBuild_IntroTrailingNewlineIsTrimmed(t *testing.T) {
 		map[string]string{"a.change.md": "---\ntitle: \"Shipped\"\nreleased_in_version: \"1.0.0\"\n---\n"})
 	writeIntro(t, fs, "1.0.0", "Some prose.\n")
 
-	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nSome prose.\n\n* Shipped\n")
+	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nSome prose.\n\n* Shipped <!-- .hark/changes/a.change.md -->\n")
 }
 
 // Leading whitespace goes too. Four spaces would otherwise make the first paragraph an
@@ -260,7 +260,7 @@ func TestBuild_IntroLeadingWhitespaceIsTrimmed(t *testing.T) {
 		map[string]string{"a.change.md": "---\ntitle: \"Shipped\"\nreleased_in_version: \"1.0.0\"\n---\n"})
 	writeIntro(t, fs, "1.0.0", "\n    Some prose.")
 
-	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nSome prose.\n\n* Shipped\n")
+	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nSome prose.\n\n* Shipped <!-- .hark/changes/a.change.md -->\n")
 }
 
 // Comments in an intro file are notes to whoever is drafting it, not changelog content.
@@ -270,7 +270,7 @@ func TestBuild_IntroCommentsAreStripped(t *testing.T) {
 	writeIntro(t, fs, "1.0.0", "<!-- link the migration guide once it's up -->\nSome prose.\n")
 
 	got := build(t, fs)
-	assert.Contains(t, got, "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nSome prose.\n\n* Shipped\n")
+	assert.Contains(t, got, "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nSome prose.\n\n* Shipped <!-- .hark/changes/a.change.md -->\n")
 	assert.NotContains(t, got, "migration guide")
 }
 
@@ -327,7 +327,7 @@ func TestBuild_PRURLWithoutNumberIsKept(t *testing.T) {
 			"a.change.md": "---\ntitle: \"Something\"\npr_url: \"https://example.com/discussion\"\nreleased_in_version: \"1.0.0\"\n---\n",
 		})
 
-	assert.Contains(t, build(t, fs), "* Something (https://example.com/discussion)\n")
+	assert.Contains(t, build(t, fs), "* Something (https://example.com/discussion) <!-- .hark/changes/a.change.md -->\n")
 }
 
 // Bodies keep their internal structure; only the outer indent is added.
@@ -338,7 +338,7 @@ func TestBuild_BodyIndentation(t *testing.T) {
 				"- outer\n  - inner\n\n- after a blank\n",
 		})
 
-	assert.Contains(t, build(t, fs), "* Nested\n  - outer\n    - inner\n\n  - after a blank\n")
+	assert.Contains(t, build(t, fs), "* Nested <!-- .hark/changes/a.change.md -->\n  - outer\n    - inner\n\n  - after a blank\n")
 }
 
 // A prose body is its own paragraph under the bullet. Without the blank line markdown
@@ -353,8 +353,8 @@ func TestBuild_ProseBodyIsSeparatedFromTitle(t *testing.T) {
 		})
 
 	got := build(t, fs)
-	assert.Contains(t, got, "* Prose\n\n  Some detail, at length.\n")
-	assert.Contains(t, got, "* Code\n\n  ```go\n  x := 1\n  ```\n")
+	assert.Contains(t, got, "* Prose <!-- .hark/changes/a.change.md -->\n\n  Some detail, at length.\n")
+	assert.Contains(t, got, "* Code <!-- .hark/changes/b.change.md -->\n\n  ```go\n  x := 1\n  ```\n")
 }
 
 func TestBuild_UnknownVersionListsEveryOffender(t *testing.T) {
@@ -448,7 +448,7 @@ func TestBuild_GeneratesThePinnedAPINotice(t *testing.T) {
 ## <a id="2-0-0"></a>2.0.0 - 2024-03-01
 This release changes the pinned API version to `+"`2024-02-01.acacia`"+`.
 
-* Add support for widgets
+* Add support for widgets <!-- .hark/changes/2024-02-28_alice_add-widgets.change.md -->
 
 ## <a id="1-0-0"></a>1.0.0 - 2024-01-15
 `, got)
@@ -524,7 +524,7 @@ func TestBuild_NoticeAndIntroBothRender(t *testing.T) {
 		"\n"+
 		"The gizmo resource is gone.\n"+
 		"\n"+
-		"* Add support for widgets\n")
+		"* Add support for widgets <!-- .hark/changes/2024-02-28_alice_add-widgets.change.md -->\n")
 }
 
 // A release with a notice and no changes still separates cleanly from the next
@@ -562,9 +562,9 @@ func TestBuild_StripeAPIChangesSortLast(t *testing.T) {
 		})
 
 	assert.Contains(t, build(t, fs), "## <a id=\"1-0-0\"></a>1.0.0 - 2024-03-01\n"+
-		"* Add widgets\n"+
-		"* Fix retries\n"+
-		"* Update generated code\n")
+		"* Add widgets <!-- .hark/changes/2024-02-26_bob_add-widgets.change.md -->\n"+
+		"* Fix retries <!-- .hark/changes/2024-02-27_alice_fix-retries.change.md -->\n"+
+		"* Update generated code <!-- .hark/changes/2024-02-28_bot_update-generated-code.change.md -->\n")
 }
 
 // The rule holds inside a section too, since blocks() buckets the release's order
@@ -578,7 +578,7 @@ func TestBuild_StripeAPIChangesSortLastWithinASection(t *testing.T) {
 				"section: \"Added\"\nreleased_in_version: \"1.0.0\"\n---\n",
 		})
 
-	assert.Contains(t, build(t, fs), "### Added\n* By hand\n* Generated\n")
+	assert.Contains(t, build(t, fs), "### Added\n* By hand <!-- .hark/changes/2024-02-27_alice_by-hand.change.md -->\n* Generated <!-- .hark/changes/2024-02-28_bot_generated.change.md -->\n")
 }
 
 // Names differing only in case, a trailing colon, or whitespace are one section, and
@@ -597,7 +597,7 @@ func TestBuild_SectionNamesAreMatchedLoosely(t *testing.T) {
 
 	got := build(t, fs)
 	assert.Equal(t, 1, strings.Count(got, "###"), "the three spellings are one section")
-	assert.Contains(t, got, "### Breaking Changes\n* First\n* Colon\n* Spaces\n")
+	assert.Contains(t, got, "### Breaking Changes\n* First <!-- .hark/changes/2024-02-26_a_first.change.md -->\n* Colon <!-- .hark/changes/2024-02-27_b_colon.change.md -->\n* Spaces <!-- .hark/changes/2024-02-28_c_spaces.change.md -->\n")
 }
 
 // A breaking-changes section has to outrank Added, which is what listing its plural

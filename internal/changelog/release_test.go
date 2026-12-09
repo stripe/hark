@@ -75,7 +75,7 @@ func TestRelease_StampsRecordsAndRebuilds(t *testing.T) {
 	// rebuilt
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(changelog), "## <a id=\"1-0-0\"></a>1.0.0 - 2026-09-09\n* Add widgets\n")
+	assert.Contains(t, string(changelog), "## <a id=\"1-0-0\"></a>1.0.0 - 2026-09-09\n* Add widgets <!-- .hark/changes/2026-09-08_xavdid_add-widgets.change.md -->\n")
 }
 
 // A comment stays in the changefile that stamping rewrites, and stays out of the
@@ -93,7 +93,7 @@ func TestRelease_KeepsCommentsInTheChangefileOnly(t *testing.T) {
 
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(changelog), "* Add widgets\n\n  Some detail.\n")
+	assert.Contains(t, string(changelog), "* Add widgets <!-- .hark/changes/2026-09-08_xavdid_add-widgets.change.md -->\n\n  Some detail.\n")
 	assert.NotContains(t, string(changelog), "reviewers")
 }
 
