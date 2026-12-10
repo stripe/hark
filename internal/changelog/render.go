@@ -3,6 +3,8 @@ package changelog
 import (
 	"fmt"
 	"io"
+	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -304,7 +306,10 @@ func channelNotice(metadata releases.Metadata) string {
 
 // render writes the whole changelog: the generated-file notice, an h1 title, the
 // channel's standing note if it has one, then each group separated by a blank line.
-func render(w io.Writer, metadata releases.Metadata, groups []releaseGroup) error {
+//
+// Each change's path is shown relative to `root`, so the output doesn't depend on
+// where the repo is checked out.
+func render(w io.Writer, root string, metadata releases.Metadata, groups []releaseGroup) error {
 	if _, err := fmt.Fprintf(w, "%s\n\n", generatedNotice); err != nil {
 		return err
 	}
@@ -320,7 +325,7 @@ func render(w io.Writer, metadata releases.Metadata, groups []releaseGroup) erro
 		if _, err := fmt.Fprintln(w); err != nil {
 			return err
 		}
-		if err := renderReleaseBlock(w, g); err != nil {
+		if err := renderReleaseBlock(w, root, g); err != nil {
 			return err
 		}
 	}
@@ -329,7 +334,7 @@ func render(w io.Writer, metadata releases.Metadata, groups []releaseGroup) erro
 
 // renderReleaseBlock writes one release: its heading, its preamble, its unsectioned
 // changes, then each section.
-func renderReleaseBlock(w io.Writer, g releaseGroup) error {
+func renderReleaseBlock(w io.Writer, root string, g releaseGroup) error {
 	// An invisible anchor, so we can deeplink to a release without knowing its release date
 	var anchor string
 	if g.Release != nil {
@@ -361,7 +366,7 @@ func renderReleaseBlock(w io.Writer, g releaseGroup) error {
 		}
 
 		for _, c := range s.Changes {
-			if err := renderChange(w, c); err != nil {
+			if err := renderChange(w, root, c); err != nil {
 				return err
 			}
 		}
@@ -371,8 +376,8 @@ func renderReleaseBlock(w io.Writer, g releaseGroup) error {
 }
 
 // renderChange writes one change as a top-level bullet, with its body nested
-// underneath.
-func renderChange(w io.Writer, c *changefile.Changefile) error {
+// underneath. The bullet ends with a comment naming the changefile it came from.
+func renderChange(w io.Writer, root string, c *changefile.Changefile) error {
 	var b strings.Builder
 
 	b.WriteString("* ")
@@ -397,6 +402,12 @@ func renderChange(w io.Writer, c *changefile.Changefile) error {
 		b.WriteString(")")
 	}
 
+	// Inline rather than on its own line: an HTML block between bullets ends the list.
+	if path := sourceComment(root, c.SourcePath); path != "" {
+		b.WriteString(" ")
+		b.WriteString(path)
+	}
+
 	if _, err := fmt.Fprintf(w, "%s\n", b.String()); err != nil {
 		return err
 	}
@@ -416,6 +427,23 @@ func renderChange(w io.Writer, c *changefile.Changefile) error {
 		}
 	}
 	return nil
+}
+
+// sourceComment is an HTML comment naming the changefile at `path`, relative to `root`
+// (the directory holding the changelog) and slash-separated so the changelog reads the
+// same on every OS. It's empty for a change that wasn't read from a file.
+//
+// The path is escaped like a URL path, so a name containing `-->` or a newline can't
+// end the comment early; ordinary paths come through unchanged.
+func sourceComment(root, path string) string {
+	if path == "" {
+		return ""
+	}
+	if rel, err := filepath.Rel(root, path); err == nil {
+		path = rel
+	}
+	escaped := (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
+	return fmt.Sprintf("<!-- %s -->", escaped)
 }
 
 // wholeLineHtmlCommentRegex matches an HTML comment occupying its own line (or lines),

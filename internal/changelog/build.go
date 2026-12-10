@@ -31,7 +31,7 @@ func Build(ctx context.Context, opts Options) error {
 	}
 
 	var buf bytes.Buffer
-	if err := render(&buf, releaseFile.Metadata, releaseGroups); err != nil {
+	if err := render(&buf, opts.Root, releaseFile.Metadata, releaseGroups); err != nil {
 		return err
 	}
 

@@ -24,7 +24,7 @@ func renderBlock(t *testing.T, g releaseGroup) string {
 	t.Helper()
 
 	var b bytes.Buffer
-	require.NoError(t, renderReleaseBlock(&b, g))
+	require.NoError(t, renderReleaseBlock(&b, ".", g))
 	return b.String()
 }
 
@@ -33,7 +33,7 @@ func renderOneChange(t *testing.T, c *changefile.Changefile) string {
 	t.Helper()
 
 	var b bytes.Buffer
-	require.NoError(t, renderChange(&b, c))
+	require.NoError(t, renderChange(&b, ".", c))
 	return b.String()
 }
 
@@ -325,8 +325,29 @@ func TestIndentBody(t *testing.T) {
 	assert.Equal(t, "  ```go\n  x := 1\n  ```", indentBody("```go\nx := 1\n```"))
 }
 
+func TestSourceComment(t *testing.T) {
+	// The path is shown relative to the repo, wherever that's checked out.
+	assert.Equal(t, "<!-- .hark/changes/a.change.md -->",
+		sourceComment("/work/stripe-go", "/work/stripe-go/.hark/changes/a.change.md"))
+	assert.Equal(t, "<!-- .hark/changes/a.change.md -->",
+		sourceComment(".", ".hark/changes/a.change.md"))
+
+	// In a monorepo, each package's changelog points into its own `.hark`.
+	assert.Equal(t, "<!-- .hark/changes/a.change.md -->",
+		sourceComment("packages/beta", "packages/beta/.hark/changes/a.change.md"))
+
+	// Nothing in a path can close the comment or break the line.
+	assert.Equal(t, "<!-- .hark/changes/archived--%3Enotes/a%0A.change.md -->",
+		sourceComment(".", ".hark/changes/archived-->notes/a\n.change.md"))
+	assert.Equal(t, "<!-- .hark/changes/%3C%21--a--%21%3E.change.md -->",
+		sourceComment(".", ".hark/changes/<!--a--!>.change.md"))
+
+	// A change that wasn't read from a file has nothing to point at.
+	assert.Empty(t, sourceComment(".", ""))
+}
+
 func TestRenderChange(t *testing.T) {
-	assert.Equal(t, "* Add widgets\n", renderOneChange(t, aChange("a.change.md", "  Add widgets  ")))
+	assert.Equal(t, "* Add widgets <!-- a.change.md -->\n", renderOneChange(t, aChange("a.change.md", "  Add widgets  ")))
 
 	assert.Equal(t, "* ⚠️ Remove widgets\n", renderOneChange(t, &changefile.Changefile{
 		Title: "Remove widgets", SemverLevel: changefile.SemverLevelMajor,
@@ -444,14 +465,14 @@ func TestRenderChangeCommentBeforeBody(t *testing.T) {
 
 func TestRenderReleaseBlock(t *testing.T) {
 	// An anchor we can deeplink to, ahead of a heading whose text includes the date.
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets\n",
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{
 			Release: &releases.Release{Version: "1.0.0", ReleasedOn: "2026-01-15"},
 			Changes: []*changefile.Changefile{aChange("a.change.md", "Add widgets")},
 		}))
 
 	// Unreleased changes have no release to anchor to.
-	assert.Equal(t, "## Unreleased\n* Add widgets\n",
+	assert.Equal(t, "## Unreleased\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{Changes: []*changefile.Changefile{aChange("a.change.md", "Add widgets")}}))
 
 	// A release that shipped nothing is still its own heading.
@@ -464,14 +485,14 @@ func TestRenderReleaseBlock(t *testing.T) {
 func TestRenderReleaseBlockSeparatesProseFromBullets(t *testing.T) {
 	release := &releases.Release{Version: "1.0.0", ReleasedOn: "2026-01-15"}
 
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nProse.\n\n* Add widgets\n",
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nProse.\n\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{
 			Release: release,
 			Intro:   "Prose.",
 			Changes: []*changefile.Changefile{aChange("a.change.md", "Add widgets")},
 		}))
 
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nProse.\n\n### Added\n* Add widgets\n",
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nProse.\n\n### Added\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{
 			Release: release,
 			Intro:   "Prose.",
@@ -482,7 +503,7 @@ func TestRenderReleaseBlockSeparatesProseFromBullets(t *testing.T) {
 
 	// Without prose, a section header still opens with a blank line, and unsectioned
 	// bullets follow the heading directly.
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets\n\n### Added\n* Add more\n",
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets <!-- a.change.md -->\n\n### Added\n* Add more <!-- b.change.md -->\n",
 		renderBlock(t, releaseGroup{
 			Release: release,
 			Changes: []*changefile.Changefile{
@@ -497,7 +518,7 @@ func TestRenderReleaseBlockStripsIntroComments(t *testing.T) {
 	release := &releases.Release{Version: "1.0.0", ReleasedOn: "2026-01-15"}
 	changes := []*changefile.Changefile{aChange("a.change.md", "Add widgets")}
 
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nProse.\n\n* Add widgets\n",
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nProse.\n\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{
 			Release: release,
 			Intro:   "<!-- TODO: mention the migration guide -->\nProse.\n",
@@ -506,7 +527,7 @@ func TestRenderReleaseBlockStripsIntroComments(t *testing.T) {
 
 	// An intro of nothing but a comment is no intro: the bullets follow the heading
 	// directly, as they would with no intro file at all.
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets\n",
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{
 			Release: release,
 			Intro:   "<!-- draft this before we cut 1.0.0 -->\n",
@@ -524,19 +545,19 @@ func TestRender(t *testing.T) {
 	}
 
 	var b bytes.Buffer
-	require.NoError(t, render(&b, releases.Metadata{Language: "go", Channel: releases.ChannelGA}, groups))
+	require.NoError(t, render(&b, ".", releases.Metadata{Language: "go", Channel: releases.ChannelGA}, groups))
 
 	// The whole file: the generated-file warning, one h1, then a blank line before each
 	// group.
 	assert.Equal(t, generatedNotice+"\n\n# Changelog\n"+
-		"\n## Unreleased\n* Not shipped yet\n"+
-		"\n## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets\n", b.String())
+		"\n## Unreleased\n* Not shipped yet <!-- a.change.md -->\n"+
+		"\n## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n* Add widgets <!-- b.change.md -->\n", b.String())
 }
 
 // A prerelease changelog opens with a standing note, between the title and the releases.
 func TestRenderIncludesTheChannelNotice(t *testing.T) {
 	var b bytes.Buffer
-	require.NoError(t, render(&b, releases.Metadata{Language: "python", Channel: releases.ChannelBeta}, []releaseGroup{
+	require.NoError(t, render(&b, ".", releases.Metadata{Language: "python", Channel: releases.ChannelBeta}, []releaseGroup{
 		{Release: &releases.Release{Version: "1.0.0-beta.1", ReleasedOn: "2026-01-15"}},
 	}))
 
@@ -549,7 +570,7 @@ func TestRenderIncludesTheChannelNotice(t *testing.T) {
 // than failing or writing a stray blank line.
 func TestRenderWithNoGroups(t *testing.T) {
 	var b bytes.Buffer
-	require.NoError(t, render(&b, releases.Metadata{Language: "go", Channel: releases.ChannelGA}, nil))
+	require.NoError(t, render(&b, ".", releases.Metadata{Language: "go", Channel: releases.ChannelGA}, nil))
 
 	assert.Equal(t, generatedNotice+"\n\n# Changelog\n", b.String())
 }
@@ -590,12 +611,12 @@ func TestRenderReportsAFailedWrite(t *testing.T) {
 
 	// A clean render first, to learn how many writes reaching the end takes.
 	counted := &failingWriter{}
-	require.NoError(t, render(counted, releases.Metadata{Language: "python", Channel: releases.ChannelBeta}, groups))
+	require.NoError(t, render(counted, ".", releases.Metadata{Language: "python", Channel: releases.ChannelBeta}, groups))
 	require.NotZero(t, counted.writes)
 
 	// Failing at any point along the way is reported.
 	for failOn := 1; failOn <= counted.writes; failOn++ {
-		err := render(&failingWriter{failOn: failOn}, releases.Metadata{Language: "python", Channel: releases.ChannelBeta}, groups)
+		err := render(&failingWriter{failOn: failOn}, ".", releases.Metadata{Language: "python", Channel: releases.ChannelBeta}, groups)
 		require.ErrorIs(t, err, errWriteFailed, "a failure on write %d was swallowed", failOn)
 	}
 }
