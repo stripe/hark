@@ -235,6 +235,29 @@ func TestBuild_IgnoresAnIntroForAnUnreleasedVersion(t *testing.T) {
 	assert.Contains(t, build(t, fs), "## <a id=\"2-0-0\"></a>2.0.0 - 2024-03-01\nDrafted for the next major.\n")
 }
 
+// In a monorepo each package is built with its own Root, and its changelog's source
+// comments are relative to that package, where the changelog itself lives.
+func TestBuild_SourceCommentsAreRelativeToRoot(t *testing.T) {
+	fs := afero.NewMemMapFs()
+	for _, pkg := range []string{"ga", "beta"} {
+		root := "packages/" + pkg
+		require.NoError(t, afero.WriteFile(fs, root+"/"+versionsFixturePath,
+			[]byte(`{"releases":[{"version":"1.0.0","released_on":"2024-01-15"}]}`), 0o644))
+		require.NoError(t, afero.WriteFile(fs, root+"/"+changesFixtureDir+"/"+pkg+".change.md",
+			[]byte("---\ntitle: \"Shipped\"\nreleased_in_version: \"1.0.0\"\n---\n"), 0o644))
+	}
+
+	for _, pkg := range []string{"ga", "beta"} {
+		root := "packages/" + pkg
+		var out bytes.Buffer
+		require.NoError(t, Build(context.Background(), Options{Fs: fs, Out: &out, Root: root}))
+
+		got, err := afero.ReadFile(fs, root+"/"+changelogPath)
+		require.NoError(t, err)
+		assert.Contains(t, string(got), "* Shipped <!-- .hark/changes/"+pkg+".change.md -->\n", pkg)
+	}
+}
+
 // Intros are optional, and most releases have none.
 func TestBuild_NoIntrosAtAll(t *testing.T) {
 	fs := buildFixture(t, `{"releases":[{"version":"1.0.0","released_on":"2024-01-15"}]}`,

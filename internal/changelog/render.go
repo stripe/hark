@@ -3,6 +3,7 @@ package changelog
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -429,8 +430,11 @@ func renderChange(w io.Writer, root string, c *changefile.Changefile) error {
 }
 
 // sourceComment is an HTML comment naming the changefile at `path`, relative to `root`
-// and slash-separated so the changelog reads the same on every OS. It's empty for a
-// change that wasn't read from a file.
+// (the directory holding the changelog) and slash-separated so the changelog reads the
+// same on every OS. It's empty for a change that wasn't read from a file.
+//
+// The path is escaped like a URL path, so a name containing `-->` or a newline can't
+// end the comment early; ordinary paths come through unchanged.
 func sourceComment(root, path string) string {
 	if path == "" {
 		return ""
@@ -438,7 +442,8 @@ func sourceComment(root, path string) string {
 	if rel, err := filepath.Rel(root, path); err == nil {
 		path = rel
 	}
-	return fmt.Sprintf("<!-- %s -->", filepath.ToSlash(path))
+	escaped := (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
+	return fmt.Sprintf("<!-- %s -->", escaped)
 }
 
 // wholeLineHtmlCommentRegex matches an HTML comment occupying its own line (or lines),

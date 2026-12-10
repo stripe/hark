@@ -332,6 +332,16 @@ func TestSourceComment(t *testing.T) {
 	assert.Equal(t, "<!-- .hark/changes/a.change.md -->",
 		sourceComment(".", ".hark/changes/a.change.md"))
 
+	// In a monorepo, each package's changelog points into its own `.hark`.
+	assert.Equal(t, "<!-- .hark/changes/a.change.md -->",
+		sourceComment("packages/beta", "packages/beta/.hark/changes/a.change.md"))
+
+	// Nothing in a path can close the comment or break the line.
+	assert.Equal(t, "<!-- .hark/changes/archived--%3Enotes/a%0A.change.md -->",
+		sourceComment(".", ".hark/changes/archived-->notes/a\n.change.md"))
+	assert.Equal(t, "<!-- .hark/changes/%3C%21--a--%21%3E.change.md -->",
+		sourceComment(".", ".hark/changes/<!--a--!>.change.md"))
+
 	// A change that wasn't read from a file has nothing to point at.
 	assert.Empty(t, sourceComment(".", ""))
 }
