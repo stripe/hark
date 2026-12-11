@@ -10,6 +10,7 @@ _released `2026-12-09`_
 
 ### CLI
 
+- add the `hark changes` command to list changefiles in a release (`--release VERSION`) or the unreleased queue (`--unreleased`).
 - [#9](https://github.com/stripe/hark/pull/9) `hark validate` and `hark release` fail if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
 
 ### Github Actions

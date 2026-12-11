@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/spf13/cobra"
 
+	"github.com/stripe/hark/changefile"
 	"github.com/stripe/hark/internal/changelog"
 	"github.com/stripe/hark/releases"
 )
@@ -18,6 +22,11 @@ func newReleaseCmd(g *globalFlags) *cobra.Command {
 		Long:  long,
 		Args:  cobra.ExactArgs(1),
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("effective-date") {
+				if _, err := time.Parse(changefile.DateFormat, release.ReleasedOn); err != nil {
+					return fmt.Errorf("invalid --effective-date %q: expected YYYY-MM-DD", release.ReleasedOn)
+				}
+			}
 			release.Version = args[0]
 			return changelog.Release(cmd.Context(), g.options(cmd), release)
 		}),
@@ -26,6 +35,8 @@ func newReleaseCmd(g *globalFlags) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&release.PinnedAPIVersion, "pinned-api-version", "", "Stripe API version this release pins to")
 	f.StringVar(&release.MinimumRuntimeVersion, "minimum-runtime-version", "", "lowest supported version of the host language (e.g. 3.10)")
+
+	f.StringVar(&release.ReleasedOn, "effective-date", "", "date in the release ledger (YYYY-MM-DD; defaults to today for a new release)")
 
 	return cmd
 }

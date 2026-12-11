@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -14,9 +15,8 @@ import (
 
 func newNewCmd(g *globalFlags) *cobra.Command {
 	var (
-		draft    changefile.Changefile
-		bodyFile string
-		user     string
+		draft   changefile.Changefile
+		newOpts changelog.NewOptions
 	)
 
 	cmd := &cobra.Command{
@@ -26,7 +26,7 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 			"Any fields not present have sensible defaults (that may not pass verification).\n\nSLUG is the short phrase that goes in the filename; it may only contain letters, numbers, and hyphens. Leave it out and the file is named FIXME, which `hark validate` rejects until you rename it.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
-			if draft.Body != "" && bodyFile != "" {
+			if draft.Body != "" && newOpts.BodyPath != "" {
 				return errors.New("pass either --body or --body-file, not both")
 			}
 
@@ -35,11 +35,15 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 					strings.Join(changefile.SemverLevels, ", "))
 			}
 
-			newOpts := changelog.NewOptions{BodyPath: bodyFile, User: user}
 			if len(args) > 0 {
 				newOpts.Slug = args[0]
 			}
 
+			if cmd.Flags().Changed("effective-date") {
+				if _, err := time.Parse(changefile.DateFormat, newOpts.Date); err != nil {
+					return fmt.Errorf("invalid --effective-date %q: expected YYYY-MM-DD", newOpts.Date)
+				}
+			}
 			_, err := changelog.New(cmd.Context(), g.options(cmd), draft, newOpts)
 			return err
 		}),
@@ -57,8 +61,10 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 	f.StringArrayVar(&draft.JiraTicketsClosed, "jira-tag", nil, "Jira ticket reference (like DEVSDK-123); repeat for more than one")
 	f.StringArrayVar(&draft.GithubIssuesResolved, "github-issue-resolved", nil, "URL of a GitHub issue this change resolves once released; repeat for more than one")
 	f.StringVar(&draft.Body, "body", "", "markdown to nest under the changelog bullet. Mutually exclusive with --body-file")
-	f.StringVar(&bodyFile, "body-file", "", "file to read the body from.  Mutually exclusive with --body")
-	f.StringVar(&user, "user", "", "who to attribute the change to (defaults to $USER)")
+	f.StringVar(&newOpts.BodyPath, "body-file", "", "file to read the body from.  Mutually exclusive with --body")
+	f.StringVar(&newOpts.User, "user", "", "who to attribute the change to (defaults to $USER)")
+
+	f.StringVar(&newOpts.Date, "effective-date", "", "date in the changefile name (YYYY-MM-DD; defaults to today)")
 
 	return cmd
 }

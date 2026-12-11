@@ -73,7 +73,7 @@ func TestHelpListsAllCommands(t *testing.T) {
 	out, err := run(t, "--help")
 	require.NoError(t, err)
 
-	for _, name := range []string{"new", "release", "build", "validate", "inspect"} {
+	for _, name := range []string{"new", "release", "build", "validate", "inspect", "changes"} {
 		assert.Contains(t, out, name)
 	}
 }
@@ -107,6 +107,48 @@ func TestInspectRequiresArguments(t *testing.T) {
 	stdout, _, err := runFsStreams(t, fs, "inspect")
 	require.Error(t, err)
 	assert.Empty(t, stdout)
+}
+
+func TestChangesSelectsAndComposesWithInspect(t *testing.T) {
+	fs := harkFs(t)
+	first := ".hark/changes/2024-01-16_bot_first.change.md"
+	second := ".hark/changes/2024-01-16_bot_first/2024-01-17_bot_second.change.md"
+	for _, path := range []string{second, first, "packages/example/.hark/changes/other.change.md"} {
+		require.NoError(t, afero.WriteFile(fs, path, []byte("---\ntitle: New feature\nsemver_level: minor\n---\n"), 0o644))
+	}
+	stdout, stderr, err := runFsStreams(t, fs, "changes", "--unreleased")
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	var paths []string
+	require.NoError(t, json.Unmarshal([]byte(stdout), &paths))
+	require.Equal(t, []string{first, second}, paths)
+	stdout, _, err = runFsStreams(t, fs, append([]string{"inspect"}, paths...)...)
+	require.NoError(t, err)
+	assert.Contains(t, stdout, `"semver_level":"minor"`)
+
+	stdout, _, err = runFsStreams(t, fs, "changes", "--release", "1.0.0")
+	require.NoError(t, err)
+	assert.JSONEq(t, `[".hark/changes/2024-01-14_xavdid_did-thing.change.md"]`, stdout)
+}
+
+func TestChangesEmptyAndInvalid(t *testing.T) {
+	fs := harkFs(t)
+	require.NoError(t, fs.RemoveAll(".hark/changes"))
+	for _, args := range [][]string{{"--unreleased"}, {"--release", "1.0.0"}} {
+		stdout, _, err := runFsStreams(t, fs, append([]string{"changes"}, args...)...)
+		require.NoError(t, err)
+		assert.Equal(t, "[]\n", stdout)
+	}
+	for _, args := range [][]string{nil, {"--release", "1.2.3"}, {"--unreleased", "--release", "1.0.0"}} {
+		stdout, _, err := runFsStreams(t, fs, append([]string{"changes"}, args...)...)
+		require.Error(t, err)
+		assert.Empty(t, stdout)
+	}
+	require.NoError(t, afero.WriteFile(fs, ".hark/changes/bad.change.md", []byte("malformed"), 0o644))
+	stdout, stderr, err := runFsStreams(t, fs, "changes", "--unreleased")
+	require.Error(t, err)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "bad.change.md")
 }
 
 func TestInspectFailureWritesNoJSONAndNamesPath(t *testing.T) {
@@ -311,6 +353,34 @@ func TestNewBodyFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(written), "is_stripe_api_change: true")
 	assert.Contains(t, string(written), "* Add support for `widgets`")
+}
+
+func TestEffectiveDate(t *testing.T) {
+	fs := harkFs(t)
+	_, err := runFs(t, fs, "new", "add-widgets", "--title", "Add widgets",
+		"--pr-url", "https://github.com/stripe/stripe-go/pull/1", "--effective-date", "2024-02-28")
+	require.NoError(t, err)
+	paths, err := afero.Glob(fs, ".hark/changes/2024-02-28_*_add-widgets.change.md")
+	require.NoError(t, err)
+	require.Len(t, paths, 1)
+
+	_, err = runFs(t, fs, "release", "1.1.0", "--effective-date", "2024-02-29")
+	require.NoError(t, err)
+	out, err := afero.ReadFile(fs, "CHANGELOG.md")
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "1.1.0 - 2024-02-29")
+
+	_, err = runFs(t, fs, "release", "1.1.0", "--effective-date", "2024-03-01")
+	require.ErrorContains(t, err, "released_on")
+}
+
+func TestInvalidEffectiveDate(t *testing.T) {
+	for _, command := range [][]string{{"new", "add-widgets"}, {"release", "1.1.0"}} {
+		for _, date := range []string{"", "2025-02-29", "2024-02-29T00:00:00Z"} {
+			_, err := runFs(t, harkFs(t), append(command, "--effective-date", date)...)
+			require.ErrorContains(t, err, "invalid --effective-date")
+		}
+	}
 }
 
 func TestNewRejectsBothBodyFlags(t *testing.T) {
