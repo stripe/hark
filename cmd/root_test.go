@@ -3,6 +3,8 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/spf13/afero"
@@ -34,9 +36,15 @@ func runFs(t *testing.T, fs afero.Fs, args ...string) (string, error) {
 
 func runFsStreams(t *testing.T, fs afero.Fs, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	return runFsInput(t, fs, strings.NewReader(""), args...)
+}
+
+func runFsInput(t *testing.T, fs afero.Fs, in io.Reader, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 
 	var out, errOut bytes.Buffer
 	root := newRootCmd("1.2.3", fs)
+	root.SetIn(in)
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
@@ -101,12 +109,48 @@ func TestInspect(t *testing.T) {
 	}, got)
 }
 
-func TestInspectRequiresArguments(t *testing.T) {
+func TestInspectReadsPathsFromStdin(t *testing.T) {
 	fs := afero.NewMemMapFs()
+	for _, path := range []string{"first file.change.md", "./[draft].change.md"} {
+		require.NoError(t, afero.WriteFile(fs, path, []byte("---\ntitle: A change\n---\n"), 0o644))
+	}
 
-	stdout, _, err := runFsStreams(t, fs, "inspect")
-	require.Error(t, err)
-	assert.Empty(t, stdout)
+	const want = `[{"path":"first file.change.md","semver_level":"patch"},{"path":"./[draft].change.md","semver_level":"patch"}]`
+	for name, input := range map[string]string{
+		"JSON":  " \n" + `["first file.change.md","./[draft].change.md"]`,
+		"lines": "first file.change.md\r\n\r\n./[draft].change.md",
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, err := runFsInput(t, fs, strings.NewReader(input), "inspect")
+			require.NoError(t, err)
+			assert.Empty(t, stderr)
+			assert.JSONEq(t, want, stdout)
+		})
+	}
+
+	stdout, _, err := runFsInput(t, fs, strings.NewReader("["), "inspect", "first file.change.md")
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"path":"first file.change.md","semver_level":"patch"}]`, stdout)
+}
+
+func TestInspectEmptyStdin(t *testing.T) {
+	for _, input := range []string{"", "[]\n"} {
+		stdout, stderr, err := runFsInput(t, afero.NewMemMapFs(), strings.NewReader(input), "inspect")
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Equal(t, "[]\n", stdout)
+	}
+}
+
+func TestInspectRejectsInvalidJSONOnStdin(t *testing.T) {
+	for _, input := range []string{`["file"`, `[1]`, `[null]`, `[""]`, `[] []`} {
+		t.Run(input, func(t *testing.T) {
+			stdout, stderr, err := runFsInput(t, afero.NewMemMapFs(), strings.NewReader(input), "inspect")
+			require.Error(t, err)
+			assert.Contains(t, stderr, "changefile paths")
+			assert.Empty(t, stdout)
+		})
+	}
 }
 
 func TestChangesSelectsAndComposesWithInspect(t *testing.T) {
@@ -122,7 +166,7 @@ func TestChangesSelectsAndComposesWithInspect(t *testing.T) {
 	var paths []string
 	require.NoError(t, json.Unmarshal([]byte(stdout), &paths))
 	require.Equal(t, []string{first, second}, paths)
-	stdout, _, err = runFsStreams(t, fs, append([]string{"inspect"}, paths...)...)
+	stdout, _, err = runFsInput(t, fs, strings.NewReader(stdout), "inspect")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, `"semver_level":"minor"`)
 

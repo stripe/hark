@@ -21,13 +21,16 @@ Each user-facing PR needs a corresponding `.change.md` file. Create one by runni
 
 Use `hark changes --unreleased` or `hark changes --release 1.2.3` to list changefiles in the current Hark root. The result is a sorted JSON array of relative paths. A release recorded in `.hark/releases.json` with no changefiles returns `[]`; an unknown release returns an error.
 
-Automation can pass those paths to `hark inspect`, or inspect explicitly selected changefiles with Hark's own front-matter parser:
+Pipe the list directly to `hark inspect`, or pass paths as arguments:
 
 ```sh
+hark changes --unreleased | hark inspect
 hark inspect .hark/changes/example.change.md
 ```
 
-The command writes a JSON array to stdout, in the same order as its path arguments. Each item has the schema `{"path":"<caller-supplied path>","semver_level":"major|minor|patch"}`. `semver_level` is effective rather than raw: a changefile that omits it is reported as `patch`.
+With no path arguments, `inspect` reads stdin. If the first non-whitespace character is `[`, it expects a JSON array of paths; otherwise it reads one path per line. Prefix a plain path that starts with `[` with `./`. An empty list returns `[]`.
+
+The command writes a JSON array to stdout in input order. Each item has the schema `{"path":"<caller-supplied path>","semver_level":"major|minor|patch"}`. `semver_level` is effective rather than raw: a changefile that omits it is reported as `patch`.
 
 The command does not scan the repository or validate other changefiles. If any requested path is missing, unreadable, or has invalid front matter, it writes a diagnostic to stderr, exits nonzero, and emits no JSON.
 
