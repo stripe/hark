@@ -28,7 +28,7 @@ hark changes --unreleased | hark inspect
 hark inspect .hark/changes/example.change.md
 ```
 
-With no path arguments, `inspect` reads stdin. If the first non-whitespace character is `[`, it expects a JSON array of paths; otherwise it reads one path per line. Prefix a plain path that starts with `[` with `./`. An empty list returns `[]`.
+With no path arguments, `inspect` reads a JSON array of paths from stdin. An empty array returns `[]`.
 
 The command writes a JSON array to stdout in input order. Each item has the schema `{"path":"<caller-supplied path>","semver_level":"major|minor|patch"}`. `semver_level` is effective rather than raw: a changefile that omits it is reported as `patch`.
 

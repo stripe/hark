@@ -111,39 +111,30 @@ func TestInspect(t *testing.T) {
 
 func TestInspectReadsPathsFromStdin(t *testing.T) {
 	fs := afero.NewMemMapFs()
-	for _, path := range []string{"first file.change.md", "./[draft].change.md"} {
+	for _, path := range []string{"first file.change.md", "[draft].change.md"} {
 		require.NoError(t, afero.WriteFile(fs, path, []byte("---\ntitle: A change\n---\n"), 0o644))
 	}
 
-	const want = `[{"path":"first file.change.md","semver_level":"patch"},{"path":"./[draft].change.md","semver_level":"patch"}]`
-	for name, input := range map[string]string{
-		"JSON":  " \n" + `["first file.change.md","./[draft].change.md"]`,
-		"lines": "first file.change.md\r\n\r\n./[draft].change.md",
-	} {
-		t.Run(name, func(t *testing.T) {
-			stdout, stderr, err := runFsInput(t, fs, strings.NewReader(input), "inspect")
-			require.NoError(t, err)
-			assert.Empty(t, stderr)
-			assert.JSONEq(t, want, stdout)
-		})
-	}
+	input := " \n" + `["first file.change.md","[draft].change.md"]`
+	stdout, stderr, err := runFsInput(t, fs, strings.NewReader(input), "inspect")
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	assert.JSONEq(t, `[{"path":"first file.change.md","semver_level":"patch"},{"path":"[draft].change.md","semver_level":"patch"}]`, stdout)
 
-	stdout, _, err := runFsInput(t, fs, strings.NewReader("["), "inspect", "first file.change.md")
+	stdout, _, err = runFsInput(t, fs, strings.NewReader("["), "inspect", "first file.change.md")
 	require.NoError(t, err)
 	assert.JSONEq(t, `[{"path":"first file.change.md","semver_level":"patch"}]`, stdout)
 }
 
-func TestInspectEmptyStdin(t *testing.T) {
-	for _, input := range []string{"", "[]\n"} {
-		stdout, stderr, err := runFsInput(t, afero.NewMemMapFs(), strings.NewReader(input), "inspect")
-		require.NoError(t, err)
-		assert.Empty(t, stderr)
-		assert.Equal(t, "[]\n", stdout)
-	}
+func TestInspectEmptyPathList(t *testing.T) {
+	stdout, stderr, err := runFsInput(t, afero.NewMemMapFs(), strings.NewReader("[]\n"), "inspect")
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	assert.Equal(t, "[]\n", stdout)
 }
 
 func TestInspectRejectsInvalidJSONOnStdin(t *testing.T) {
-	for _, input := range []string{`["file"`, `[1]`, `[null]`, `[""]`, `[] []`} {
+	for _, input := range []string{"", "file.change.md\n", `null`, `["file"`, `[1]`, `[null]`, `[""]`, `[] []`} {
 		t.Run(input, func(t *testing.T) {
 			stdout, stderr, err := runFsInput(t, afero.NewMemMapFs(), strings.NewReader(input), "inspect")
 			require.Error(t, err)
