@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -22,9 +21,9 @@ func newReleaseCmd(g *globalFlags) *cobra.Command {
 		Long:  long,
 		Args:  cobra.ExactArgs(1),
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("effective-date") {
-				if _, err := time.Parse(changefile.DateFormat, release.ReleasedOn); err != nil {
-					return fmt.Errorf("invalid --effective-date %q: expected YYYY-MM-DD", release.ReleasedOn)
+			if cmd.Flags().Changed("date") {
+				if err := changefile.ValidateDate(release.ReleasedOn); err != nil {
+					return fmt.Errorf("invalid --date: %w", err)
 				}
 			}
 			release.Version = args[0]
@@ -36,7 +35,7 @@ func newReleaseCmd(g *globalFlags) *cobra.Command {
 	f.StringVar(&release.PinnedAPIVersion, "pinned-api-version", "", "Stripe API version this release pins to")
 	f.StringVar(&release.MinimumRuntimeVersion, "minimum-runtime-version", "", "lowest supported version of the host language (e.g. 3.10)")
 
-	f.StringVar(&release.ReleasedOn, "effective-date", "", "date in the release ledger (YYYY-MM-DD; defaults to today for a new release)")
+	f.StringVar(&release.ReleasedOn, "date", "", "date in the release ledger (YYYY-MM-DD; defaults to today for a new release)")
 
 	return cmd
 }

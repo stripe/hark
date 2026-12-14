@@ -73,11 +73,11 @@ Provide exactly one of `metadata.language` or `metadata.repository`. Only SDKs h
 
 #### Reproducible dates
 
-`hark release` uses today's date in `.hark/releases.json`, and `hark new` uses it in the changefile name. Pass `--effective-date YYYY-MM-DD` to use a specific date instead.
+`hark release` uses today's date in `.hark/releases.json`, and `hark new` uses it in the changefile name. Pass `--date YYYY-MM-DD` to use a specific date instead.
 
 ```sh
-hark new add-widgets --effective-date 2025-01-01
-hark release 1.2.3 --effective-date 2025-01-01
+hark new add-widgets --date 2025-01-01
+hark release 1.2.3 --date 2025-01-01
 ```
 
 ## Writing a great changelog

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -39,9 +38,9 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 				newOpts.Slug = args[0]
 			}
 
-			if cmd.Flags().Changed("effective-date") {
-				if _, err := time.Parse(changefile.DateFormat, newOpts.Date); err != nil {
-					return fmt.Errorf("invalid --effective-date %q: expected YYYY-MM-DD", newOpts.Date)
+			if cmd.Flags().Changed("date") {
+				if err := changefile.ValidateDate(newOpts.Date); err != nil {
+					return fmt.Errorf("invalid --date: %w", err)
 				}
 			}
 			_, err := changelog.New(cmd.Context(), g.options(cmd), draft, newOpts)
@@ -64,7 +63,7 @@ func newNewCmd(g *globalFlags) *cobra.Command {
 	f.StringVar(&newOpts.BodyPath, "body-file", "", "file to read the body from.  Mutually exclusive with --body")
 	f.StringVar(&newOpts.User, "user", "", "who to attribute the change to (defaults to $USER)")
 
-	f.StringVar(&newOpts.Date, "effective-date", "", "date in the changefile name (YYYY-MM-DD; defaults to today)")
+	f.StringVar(&newOpts.Date, "date", "", "date in the changefile name (YYYY-MM-DD; defaults to today)")
 
 	return cmd
 }

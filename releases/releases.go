@@ -30,7 +30,7 @@ import (
 type Release struct {
 	// e.g. "1.2.3" or "4.5.6-beta.1".
 	Version string `json:"version"`
-	// The ISO date of the release, e.g. "2026-09-11"
+	// The release date as YYYY-MM-DD, e.g. "2026-09-11".
 	ReleasedOn string `json:"released_on"`
 	// the Stripe API version this release was pinned to. Empty for SDKs without pinned versions.
 	PinnedAPIVersion string `json:"pinned_api_version,omitempty"`
