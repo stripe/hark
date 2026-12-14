@@ -138,7 +138,7 @@ func TestInspectRejectsInvalidJSONOnStdin(t *testing.T) {
 		t.Run(input, func(t *testing.T) {
 			stdout, stderr, err := runFsInput(t, afero.NewMemMapFs(), strings.NewReader(input), "inspect")
 			require.Error(t, err)
-			assert.Contains(t, stderr, "changefile paths")
+			assert.Contains(t, stderr, "JSON array of ")
 			assert.Empty(t, stdout)
 		})
 	}

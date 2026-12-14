@@ -44,7 +44,7 @@ func readInspectPaths(in io.Reader) ([]string, error) {
 
 	var paths []string
 	if err := json.Unmarshal(data, &paths); err != nil {
-		return nil, fmt.Errorf("decoding changefile paths from stdin: %w", err)
+		return nil, fmt.Errorf("%w\nPass a JSON array of changefile paths on stdin", err)
 	}
 	if paths == nil || slices.Contains(paths, "") {
 		return nil, errors.New("expected a JSON array of nonempty changefile paths on stdin")
