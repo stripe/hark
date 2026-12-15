@@ -38,6 +38,8 @@ hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")
 
 ### Releasing versions
 
+A released version with no changefiles, visible intro, or API pin notice still appears in the changelog with the message "No release notes were recorded for this version."
+
 `hark release VERSION` adds a new entry to `releases.json` and populates information (e.g. pinned api version).
 
 Official SDK repositories identify themselves with a recognized language:
