@@ -68,7 +68,8 @@ PREPARE_COMMAND=true
 prepare
 [[ $(sed -n 's/^tree=//p' "$GITHUB_OUTPUT") == "$base_tree" ]]
 
-PREPARE_COMMAND=prepare_release
+# A YAML literal-block input includes its trailing newline.
+PREPARE_COMMAND=$'prepare_release\n'
 prepare
 prepared_date=$(sed -n 's/^effective-date=//p' "$GITHUB_OUTPUT")
 [[ "$prepared_date" == 2026-09-09 ]]
