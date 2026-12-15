@@ -91,7 +91,7 @@ case "$1" in
           jq -c --arg version "$version" '. + {version: $version}' <<< "$package" >> "$before"
         done < <(jq -c '.[]' <<< "$packages")
       fi
-      bash -euo pipefail -c "$PREPARE_COMMAND"' "$@"' hark-prepare "$pending" "$effective_date"
+      bash -euo pipefail -c "$(printf '%s' "$PREPARE_COMMAND")"' "$@"' hark-prepare "$pending" "$effective_date"
     fi
     [[ $(git rev-parse HEAD) == "$BASE_SHA" ]] || fail 'The prepare command must not commit'
     git add -A
