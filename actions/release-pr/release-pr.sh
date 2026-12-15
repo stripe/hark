@@ -47,28 +47,29 @@ case "$1" in
         | capture("^(?:(?<root>.*)/)?[.]hark/") | .root // ".")
       | unique[] | ., "\u0000"
     ' > "$roots"
-    candidates=$(mktemp "$RUNNER_TEMP/hark-candidates.XXXXXXXX")
+    bumps=$(mktemp "$RUNNER_TEMP/hark-bumps.XXXXXXXX")
     while IFS= read -r -d '' root; do
-      candidate=$(cd -- "$root" && hark changes --unreleased | hark inspect --next-version)
-      jq -c --arg root "$root" 'objects | . + {root: $root}' <<< "$candidate"
-    done < "$roots" | jq -s . > "$candidates"
+      bump=$(cd -- "$root" && hark changes --unreleased | hark inspect --bump)
+      jq -cn --arg root "$root" --arg bump "$bump" '{root: $root, bump: (if $bump == "" then null else $bump end)}'
+    done < "$roots" | jq -s . > "$bumps"
 
     selected=$(mktemp "$RUNNER_TEMP/hark-selected.XXXXXXXX")
-    if jq -e 'any(.[]; .hasPendingChanges)' "$candidates" >/dev/null; then
-      bash -euo pipefail -c "$(printf '%s' "$PREPARE_COMMAND")"' "$@"' hark-prepare "$candidates" "$effective_date" > "$selected"
+    if jq -e 'any(.[]; .bump != null)' "$bumps" >/dev/null; then
+      bash -euo pipefail -c "$(printf '%s' "$PREPARE_COMMAND")"' "$@"' hark-prepare "$bumps" "$effective_date" > "$selected"
     else
       printf '[]\n' > "$selected"
     fi
     [[ $(git rev-parse HEAD) == "$BASE_SHA" ]] || fail 'The prepare command must not commit'
-    jq -es --slurpfile candidates "$candidates" '
-      ($candidates[0] | INDEX(.root)) as $byRoot
+    jq -es --slurpfile bumps "$bumps" '
+      ($bumps[0] | INDEX(.root)) as $byRoot
       | length == 1 and (.[0] | type == "array"
         and all(.[]; type == "object" and (.root | type == "string" and in($byRoot))
+          and (.version | type == "string" and test("\\A(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)\\z"))
           and (.packages | type == "array" and length > 0
             and all(.[]; type == "string" and length > 0 and (test("[[:cntrl:]]") | not))))
         and (map(.root) | length == (unique | length))
         and ([.[].packages[]] | length == (unique | length)))
-    ' "$selected" >/dev/null || fail 'Prepare command must return a JSON array of unique candidate roots and their package names'
+    ' "$selected" >/dev/null || fail 'Prepare command must return a JSON array of unique Hark roots, stable versions, and package names'
     selected_count=$(jq length "$selected")
     while IFS= read -r -d '' root && IFS= read -r -d '' version; do
       (
@@ -77,10 +78,7 @@ case "$1" in
         jq -e 'length > 0' <<< "$changes" >/dev/null || fail "Selected Hark root has no pending changefiles: $root"
         hark release --date "$effective_date" -- "$version"
       )
-    done < <(jq -j --slurpfile candidates "$candidates" '
-      ($candidates[0] | INDEX(.root)) as $byRoot | .[]
-      | .root, "\u0000", $byRoot[.root].version, "\u0000"
-    ' "$selected")
+    done < <(jq -j '.[] | .root, "\u0000", .version, "\u0000"' "$selected")
     git add -A
     generated_tree=$(git write-tree)
     if [[ "$selected_count" == 0 && "$generated_tree" != "$base_tree" ]]; then
@@ -91,10 +89,9 @@ case "$1" in
       [[ "$generated_tree" == "$(git rev-parse "$HEAD_SHA^{tree}")" ]] || fail 'Release PR does not match the generated release tree'
     elif [[ "$generated_tree" != "$base_tree" ]]; then
       summary=$(mktemp "$RUNNER_TEMP/hark-summary.XXXXXXXX")
-      jq -r --slurpfile candidates "$candidates" '
+      jq -r '
         def code: "<code>" + @html + "</code>";
-        ($candidates[0] | INDEX(.root)) as $byRoot
-        | [.[] | .root as $root | .packages[] | {name: ., version: $byRoot[$root].version}]
+        [.[] | .version as $version | .packages[] | {name: ., version: $version}]
         | sort_by(.name)
         | ["## Packages to release", "", (map("- \(.name | code) at \(.version | code)") | join("\n"))] | join("\n")
       ' "$selected" > "$summary"

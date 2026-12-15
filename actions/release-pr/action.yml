@@ -8,9 +8,9 @@ inputs:
   prepare-command:
     description: >-
       Trusted shell command run in the clean base checkout with two positional arguments:
-      the path to a JSON file of Hark release candidates and the release date in YYYY-MM-DD format.
+      the path to a JSON file of Hark roots and their highest pending bumps (or null) and the release date in YYYY-MM-DD format.
       Update package files and add any dependency changefiles without committing. Print a JSON array
-      of selected roots and package names to stdout. Return [] and leave the checkout clean if
+      of selected roots, exact versions, and package names to stdout. Return [] and leave the checkout clean if
       nothing should release. The action records each selected Hark release.
     required: true
   pr-body:

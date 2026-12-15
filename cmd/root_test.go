@@ -133,6 +133,26 @@ func TestInspectEmptyPathList(t *testing.T) {
 	assert.Equal(t, "[]\n", stdout)
 }
 
+func TestInspectBump(t *testing.T) {
+	fs := afero.NewMemMapFs()
+	for file, fields := range map[string]string{
+		"feature.change.md":  "semver_level: minor\n",
+		"fix.change.md":      "",
+		"breaking.change.md": "semver_level: major\n",
+	} {
+		require.NoError(t, afero.WriteFile(fs, file, []byte("---\ntitle: A change\n"+fields+"---\n"), 0o644))
+	}
+	for input, want := range map[string]string{
+		`[]`:                "",
+		`["fix.change.md"]`: "patch\n",
+		`["feature.change.md","breaking.change.md","fix.change.md"]`: "major\n",
+	} {
+		out, _, err := runFsInput(t, fs, strings.NewReader(input), "inspect", "--bump")
+		require.NoError(t, err)
+		assert.Equal(t, want, out)
+	}
+}
+
 func TestInspectRejectsInvalidJSONOnStdin(t *testing.T) {
 	for _, input := range []string{"", "file.change.md\n", `null`, `["file"`, `[1]`, `[null]`, `[""]`, `[] []`} {
 		t.Run(input, func(t *testing.T) {
@@ -157,9 +177,9 @@ func TestChangesSelectsAndComposesWithInspect(t *testing.T) {
 	var paths []string
 	require.NoError(t, json.Unmarshal([]byte(stdout), &paths))
 	require.Equal(t, []string{first, second}, paths)
-	next, _, err := runFsInput(t, fs, strings.NewReader(stdout), "inspect", "--next-version")
+	next, _, err := runFsInput(t, fs, strings.NewReader(stdout), "inspect", "--bump")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"currentVersion":"1.0.0","version":"1.1.0","hasPendingChanges":true}`, next)
+	assert.Equal(t, "minor\n", next)
 	stdout, _, err = runFsInput(t, fs, strings.NewReader(stdout), "inspect")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, `"semver_level":"minor"`)

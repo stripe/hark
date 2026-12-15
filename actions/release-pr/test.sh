@@ -23,12 +23,8 @@ base_tree=$(git rev-parse 'HEAD^{tree}')
 hark() {
   case "$1" in
     inspect)
-      [[ "$2" == --next-version ]]
-      changes=$(cat)
-      case "$PWD" in
-        */terraform) jq -cn --argjson changes "$changes" '{currentVersion:"2.0.0",version:"2.0.1",hasPendingChanges:($changes | length > 0)}' ;;
-        *) jq -cn --argjson changes "$changes" '{currentVersion:"1.0.0",version:"1.0.1",hasPendingChanges:($changes | length > 0)}' ;;
-      esac
+      [[ "$2" == --bump ]]
+      jq -r 'if length > 0 then "patch" else empty end'
       ;;
     changes)
       [[ "$2" == --unreleased ]]
@@ -64,12 +60,12 @@ date() {
 export -f date
 
 prepare_release() {
-  jq -e 'map(.root) == [".", "packages/syntax", "packages/terraform"] and map(.hasPendingChanges) == [false, true, true]' "$1" >/dev/null
+  jq -e 'map(.root) == [".", "packages/syntax", "packages/terraform"] and map(.bump) == [null, "patch", "patch"]' "$1" >/dev/null
   [[ $# == 2 ]]
   printf '1.0.1\n' > version
   printf '1.0.1\n' > packages/binaries/version
   printf '%s\n' "$2" > dependency.change.md
-  printf '%s\n' '[{"root":".","packages":["core","binaries"]}]'
+  printf '%s\n' '[{"root":".","version":"1.0.1","packages":["core","binaries"]}]'
 }
 export -f prepare_release
 
@@ -82,7 +78,7 @@ PREPARE_COMMAND="printf '[]\\n'"
 prepare
 [[ $(sed -n 's/^tree=//p' "$GITHUB_OUTPUT") == "$base_tree" ]]
 
-for invalid in 'not json' '[{"root":"other","packages":["core"]}]'   '[{"root":".","packages":["core"]},{"root":".","packages":["binaries"]}]'; do
+for invalid in 'not json' '[{"root":".","packages":["core"]}]' '[{"root":".","version":"minor","packages":["core"]}]' '[{"root":"other","version":"1.0.1","packages":["core"]}]'   '[{"root":".","version":"1.0.1","packages":["core"]},{"root":".","version":"1.0.1","packages":["binaries"]}]'; do
   export invalid
   PREPARE_COMMAND='printf "%s\\n" "$invalid"; :'
   if prepare; then

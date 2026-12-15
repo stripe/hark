@@ -41,19 +41,11 @@ changefiles=(.hark/changes/example.change.md .hark/changes/another.change.md)
 hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")'
 ```
 
-To calculate the next stable version for the supplied changefiles, add `--next-version`:
+Use `--bump` to print the highest effective bump as one line: `major`, `minor`, or `patch`. An empty list prints nothing.
 
 ```sh
-hark changes --unreleased | hark inspect --next-version
+hark changes --unreleased | hark inspect --bump
 ```
-
-If the latest stable version in the root's release ledger is `1.2.3` and the highest supplied bump is minor, the command returns:
-
-```json
-{"currentVersion":"1.2.3","version":"1.3.0","hasPendingChanges":true}
-```
-
-`hasPendingChanges` reports whether the input list contains any files. An empty list returns the next patch version with `hasPendingChanges: false` so a dependency release can use it. If there is no stable baseline, an empty list returns `null` and a nonempty list returns an error.
 
 ### Releasing versions
 

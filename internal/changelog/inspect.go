@@ -27,6 +27,35 @@ func Inspect(ctx context.Context, opts Options, paths []string) error {
 	return json.NewEncoder(opts.Out).Encode(results)
 }
 
+// InspectBump writes the highest effective semver bump across the supplied files.
+func InspectBump(ctx context.Context, opts Options, paths []string) error {
+	opts = opts.withDefaults()
+	results, err := inspectChangefiles(ctx, opts, paths)
+	if err != nil {
+		return err
+	}
+	ranks := map[string]int{
+		changefile.SemverLevelPatch: 1,
+		changefile.SemverLevelMinor: 2,
+		changefile.SemverLevelMajor: 3,
+	}
+	var bump string
+	for _, result := range results {
+		rank, ok := ranks[result.SemverLevel]
+		if !ok {
+			return fmt.Errorf("%s: invalid semver level %q", result.Path, result.SemverLevel)
+		}
+		if rank > ranks[bump] {
+			bump = result.SemverLevel
+		}
+	}
+	if bump == "" {
+		return nil
+	}
+	_, err = fmt.Fprintln(opts.Out, bump)
+	return err
+}
+
 func inspectChangefiles(ctx context.Context, opts Options, paths []string) ([]Inspection, error) {
 	results := make([]Inspection, 0, len(paths))
 
