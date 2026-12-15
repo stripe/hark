@@ -119,8 +119,7 @@ func TestBuild_OmitsUnreleasedWhenEmpty(t *testing.T) {
 	assert.NotContains(t, build(t, fs), "Unreleased")
 }
 
-// Every released version is represented even when nothing shipped in it, so the
-// changelog is a complete record of releases.
+// A release without notes still appears in the changelog.
 func TestBuild_RendersVersionsWithNoChanges(t *testing.T) {
 	fs := buildFixture(t, `{"releases":[
 		{"version":"1.1.0","released_on":"2024-02-01"},
@@ -130,7 +129,7 @@ func TestBuild_RendersVersionsWithNoChanges(t *testing.T) {
 	})
 
 	got := build(t, fs)
-	assert.Contains(t, got, "## <a id=\"1-1-0\"></a>1.1.0 - 2024-02-01\n\n## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\n")
+	assert.Contains(t, got, "## <a id=\"1-1-0\"></a>1.1.0 - 2024-02-01\nNo release notes were recorded for this version.\n\n## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\n")
 }
 
 // The warning marker follows the level a change calls for: major is the breaking one.
@@ -207,7 +206,7 @@ func TestBuild_IntroIsMatchedByVersion(t *testing.T) {
 
 	got := build(t, fs)
 	assert.Contains(t, got, "## <a id=\"1-0-0\"></a>1.0.0 - 2024-01-15\nOnly on the first release.\n")
-	assert.Contains(t, got, "## <a id=\"2-0-0\"></a>2.0.0 - 2024-03-01\n\n")
+	assert.Contains(t, got, "## <a id=\"2-0-0\"></a>2.0.0 - 2024-03-01\nNo release notes were recorded for this version.\n\n")
 }
 
 // An intro can be written before the release it belongs to. Build walks the
@@ -474,6 +473,7 @@ This release changes the pinned API version to `+"`2024-02-01.acacia`"+`.
 * Add support for widgets <!-- .hark/changes/2024-02-28_alice_add-widgets.change.md -->
 
 ## <a id="1-0-0"></a>1.0.0 - 2024-01-15
+No release notes were recorded for this version.
 `, got)
 }
 
@@ -500,7 +500,7 @@ func TestBuild_BackportComparesAgainstItsOwnLine(t *testing.T) {
 	]}`, nil)
 
 	got := build(t, fs)
-	assert.Contains(t, got, "## <a id=\"13-5-1\"></a>13.5.1 - 2025-04-21\n\n")
+	assert.Contains(t, got, "## <a id=\"13-5-1\"></a>13.5.1 - 2025-04-21\nNo release notes were recorded for this version.\n\n")
 	assert.NotContains(t, got, pinnedNotice+" `2025-02-24.acacia`")
 	// The releases either side of it still announce their own changes.
 	assert.Contains(t, got, pinnedNotice+" `2025-04-30.basil`")
@@ -566,6 +566,7 @@ func TestBuild_NoticeWithNoChanges(t *testing.T) {
 This release changes the pinned API version to `+"`2024-02-01.acacia`"+`.
 
 ## <a id="1-0-0"></a>1.0.0 - 2024-01-15
+No release notes were recorded for this version.
 `, build(t, fs))
 }
 

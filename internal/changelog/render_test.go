@@ -475,8 +475,8 @@ func TestRenderReleaseBlock(t *testing.T) {
 	assert.Equal(t, "## Unreleased\n* Add widgets <!-- a.change.md -->\n",
 		renderBlock(t, releaseGroup{Changes: []*changefile.Changefile{aChange("a.change.md", "Add widgets")}}))
 
-	// A release that shipped nothing is still its own heading.
-	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n",
+	// A release without notes still has a heading and an anchor.
+	assert.Equal(t, "## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nNo release notes were recorded for this version.\n",
 		renderBlock(t, releaseGroup{Release: &releases.Release{Version: "1.0.0", ReleasedOn: "2026-01-15"}}))
 }
 
@@ -563,7 +563,7 @@ func TestRenderIncludesTheChannelNotice(t *testing.T) {
 
 	assert.Equal(t, generatedNotice+"\n\n# Changelog\n"+
 		"\n"+channelNotice(releases.Metadata{Language: "python", Channel: releases.ChannelBeta})+"\n"+
-		"\n## <a id=\"1-0-0-beta-1\"></a>1.0.0-beta.1 - 2026-01-15\n", b.String())
+		"\n## <a id=\"1-0-0-beta-1\"></a>1.0.0-beta.1 - 2026-01-15\nNo release notes were recorded for this version.\n", b.String())
 }
 
 // A repo with nothing recorded yet renders a changelog that is just its header, rather
