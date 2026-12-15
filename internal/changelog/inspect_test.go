@@ -15,7 +15,7 @@ func inspectOutput(t *testing.T, fs afero.Fs, paths ...string) ([]Inspection, st
 	t.Helper()
 
 	var out bytes.Buffer
-	err := Inspect(context.Background(), Options{Fs: fs, Out: &out}, paths)
+	err := Inspect(context.Background(), Options{Fs: fs, Out: &out}, paths, InspectOptions{})
 	if err != nil {
 		return nil, out.String(), err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/stripe/hark/changefile"
 )
@@ -15,25 +16,34 @@ type Inspection struct {
 	SemverLevel string `json:"semver_level"`
 }
 
-// Inspect reads each requested changefile and writes its effective semver level as
-// one JSON array. It reads all paths before writing so parse and read failures never
-// leave partial JSON on the output stream.
-func Inspect(ctx context.Context, opts Options, paths []string) error {
+type InspectOptions struct {
+	Bump bool
+}
+
+// Inspect reads every requested changefile before writing its effective semver levels.
+func Inspect(ctx context.Context, opts Options, paths []string, inspectOpts InspectOptions) error {
 	opts = opts.withDefaults()
-	results, err := inspectChangefiles(ctx, opts, paths)
-	if err != nil {
-		return err
+	results := make([]Inspection, 0, len(paths))
+
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		cf, err := changefile.ReadFile(opts.Fs, path)
+		if err != nil {
+			return fmt.Errorf("inspecting %s: %w", path, err)
+		}
+		results = append(results, Inspection{Path: path, SemverLevel: cf.Level()})
+	}
+
+	if inspectOpts.Bump {
+		return writeBump(opts.Out, results)
 	}
 	return json.NewEncoder(opts.Out).Encode(results)
 }
 
-// InspectBump writes the highest effective semver bump across the supplied files.
-func InspectBump(ctx context.Context, opts Options, paths []string) error {
-	opts = opts.withDefaults()
-	results, err := inspectChangefiles(ctx, opts, paths)
-	if err != nil {
-		return err
-	}
+func writeBump(out io.Writer, results []Inspection) error {
 	ranks := map[string]int{
 		changefile.SemverLevelPatch: 1,
 		changefile.SemverLevelMinor: 2,
@@ -52,24 +62,6 @@ func InspectBump(ctx context.Context, opts Options, paths []string) error {
 	if bump == "" {
 		return nil
 	}
-	_, err = fmt.Fprintln(opts.Out, bump)
+	_, err := fmt.Fprintln(out, bump)
 	return err
-}
-
-func inspectChangefiles(ctx context.Context, opts Options, paths []string) ([]Inspection, error) {
-	results := make([]Inspection, 0, len(paths))
-
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
-		cf, err := changefile.ReadFile(opts.Fs, path)
-		if err != nil {
-			return nil, fmt.Errorf("inspecting %s: %w", path, err)
-		}
-		results = append(results, Inspection{Path: path, SemverLevel: cf.Level()})
-	}
-
-	return results, nil
 }

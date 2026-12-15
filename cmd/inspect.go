@@ -14,7 +14,7 @@ import (
 )
 
 func newInspectCmd(g *globalFlags) *cobra.Command {
-	var bump bool
+	var inspectOpts changelog.InspectOptions
 	cmd := &cobra.Command{
 		Use:   "inspect [CHANGEFILE...]",
 		Short: "Report the effective semver level of changefiles",
@@ -33,13 +33,10 @@ func newInspectCmd(g *globalFlags) *cobra.Command {
 					return err
 				}
 			}
-			if bump {
-				return changelog.InspectBump(cmd.Context(), g.options(cmd), paths)
-			}
-			return changelog.Inspect(cmd.Context(), g.options(cmd), paths)
+			return changelog.Inspect(cmd.Context(), g.options(cmd), paths, inspectOpts)
 		}),
 	}
-	cmd.Flags().BoolVar(&bump, "bump", false, "print the highest effective semver bump")
+	cmd.Flags().BoolVar(&inspectOpts.Bump, "bump", false, "print the highest effective semver bump")
 	return cmd
 }
 
