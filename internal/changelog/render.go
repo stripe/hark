@@ -346,9 +346,6 @@ func renderReleaseBlock(w io.Writer, root string, g releaseGroup) error {
 	}
 
 	preamble := g.preamble()
-	if g.Release != nil && preamble == "" && len(g.Changes) == 0 {
-		preamble = "No release notes were recorded for this version."
-	}
 	if preamble != "" {
 		if _, err := fmt.Fprintf(w, "%s\n", preamble); err != nil {
 			return err
