@@ -20,19 +20,27 @@ type Inspection struct {
 // leave partial JSON on the output stream.
 func Inspect(ctx context.Context, opts Options, paths []string) error {
 	opts = opts.withDefaults()
+	results, err := inspectChangefiles(ctx, opts, paths)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(opts.Out).Encode(results)
+}
+
+func inspectChangefiles(ctx context.Context, opts Options, paths []string) ([]Inspection, error) {
 	results := make([]Inspection, 0, len(paths))
 
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 
 		cf, err := changefile.ReadFile(opts.Fs, path)
 		if err != nil {
-			return fmt.Errorf("inspecting %s: %w", path, err)
+			return nil, fmt.Errorf("inspecting %s: %w", path, err)
 		}
 		results = append(results, Inspection{Path: path, SemverLevel: cf.Level()})
 	}
 
-	return json.NewEncoder(opts.Out).Encode(results)
+	return results, nil
 }

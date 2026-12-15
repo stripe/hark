@@ -2,7 +2,7 @@
 
 Check out the base commit with `persist-credentials: false`, install Hark and any dependencies, then call the action with `prepare-command` and a PR creator `token`. The action maintains one **Version packages** PR on its reserved `head-branch`. Set `expected-creator` to reject an existing PR with a different author. Serialize calls that update or approve that PR. The action leaves a PR alone once auto-merge is enabled.
 
-The action discovers tracked Hark roots, then asks `hark release-candidate` for each root's next stable version. If no root has pending entries, it skips preparation. Otherwise it invokes `prepare-command` once, with the path to a temporary JSON file and the release date in `YYYY-MM-DD` format.
+The action discovers tracked Hark roots, then runs `hark changes --unreleased | hark inspect --next-version` in each root. If no root has pending entries, it skips preparation. Otherwise it invokes `prepare-command` once, with the path to a temporary JSON file and the release date in `YYYY-MM-DD` format.
 
 The JSON file contains one object per candidate:
 

@@ -49,7 +49,7 @@ case "$1" in
     ' > "$roots"
     candidates=$(mktemp "$RUNNER_TEMP/hark-candidates.XXXXXXXX")
     while IFS= read -r -d '' root; do
-      candidate=$(cd -- "$root" && hark release-candidate)
+      candidate=$(cd -- "$root" && hark changes --unreleased | hark inspect --next-version)
       jq -c --arg root "$root" 'objects | . + {root: $root}' <<< "$candidate"
     done < "$roots" | jq -s . > "$candidates"
 

@@ -157,6 +157,9 @@ func TestChangesSelectsAndComposesWithInspect(t *testing.T) {
 	var paths []string
 	require.NoError(t, json.Unmarshal([]byte(stdout), &paths))
 	require.Equal(t, []string{first, second}, paths)
+	next, _, err := runFsInput(t, fs, strings.NewReader(stdout), "inspect", "--next-version")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"currentVersion":"1.0.0","version":"1.1.0","hasPendingChanges":true}`, next)
 	stdout, _, err = runFsInput(t, fs, strings.NewReader(stdout), "inspect")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, `"semver_level":"minor"`)

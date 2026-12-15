@@ -20,11 +20,14 @@ type releaseCandidate struct {
 	HasPendingChanges bool   `json:"hasPendingChanges"`
 }
 
-// ReleaseCandidate reports the next stable release for a single Hark root.
-// An idle root with a baseline reports a patch candidate for dependency releases.
-func ReleaseCandidate(ctx context.Context, opts Options) error {
+// InspectNextVersion reports the next stable version implied by the supplied changefiles.
+func InspectNextVersion(ctx context.Context, opts Options, paths []string) error {
 	opts = opts.withDefaults()
 	if err := rejectSymlinks(opts); err != nil {
+		return err
+	}
+	changes, err := inspectChangefiles(ctx, opts, paths)
+	if err != nil {
 		return err
 	}
 
@@ -33,25 +36,15 @@ func ReleaseCandidate(ctx context.Context, opts Options) error {
 		changefile.SemverLevelMinor: 1,
 		changefile.SemverLevelPatch: 2,
 	}
-	bump, pending := 2, false
-	if _, err := opts.Fs.Stat(opts.changesDir()); err == nil {
-		changes, err := changefile.ReadAllOrFail(ctx, opts.Fs, opts.changesDir(), opts.ReadOptions)
-		if err != nil {
-			return err
+	bump := 2
+	for _, change := range changes {
+		rank, ok := bumps[change.SemverLevel]
+		if !ok {
+			return fmt.Errorf("%s: invalid semver level %q", change.Path, change.SemverLevel)
 		}
-		for _, change := range changes {
-			if change.ReleasedInVersion != "" {
-				continue
-			}
-			rank, ok := bumps[change.Level()]
-			if !ok {
-				return fmt.Errorf("%s: invalid semver level %q", change.SourcePath, change.Level())
-			}
-			bump, pending = min(bump, rank), true
-		}
-	} else if !os.IsNotExist(err) {
-		return err
+		bump = min(bump, rank)
 	}
+	hasChanges := len(changes) > 0
 
 	var current string
 	ledger, err := releases.ReadFile(opts.Fs, opts.releasesPath())
@@ -69,8 +62,8 @@ func ReleaseCandidate(ctx context.Context, opts Options) error {
 	}
 	out := json.NewEncoder(opts.Out)
 	if current == "" {
-		if pending {
-			return fmt.Errorf("%s: pending changefiles require a stable release baseline in %s", opts.Root, opts.releasesPath())
+		if hasChanges {
+			return fmt.Errorf("%s: supplied changefiles require a stable release baseline in %s", opts.Root, opts.releasesPath())
 		}
 		return out.Encode(nil)
 	}
@@ -84,5 +77,5 @@ func ReleaseCandidate(ctx context.Context, opts Options) error {
 	for i := bump + 1; i < len(parts); i++ {
 		parts[i] = "0"
 	}
-	return out.Encode(releaseCandidate{current, strings.Join(parts, "."), pending})
+	return out.Encode(releaseCandidate{current, strings.Join(parts, "."), hasChanges})
 }

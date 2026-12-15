@@ -41,9 +41,21 @@ changefiles=(.hark/changes/example.change.md .hark/changes/another.change.md)
 hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")'
 ```
 
-### Releasing versions
+To calculate the next stable version for the supplied changefiles, add `--next-version`:
 
-`hark release-candidate` reports the current stable version, the next version, and whether there are pending changefiles as JSON. With a stable baseline and no pending entries it reports the next patch version for use in dependency releases. It does not write files.
+```sh
+hark changes --unreleased | hark inspect --next-version
+```
+
+If the latest stable version in the root's release ledger is `1.2.3` and the highest supplied bump is minor, the command returns:
+
+```json
+{"currentVersion":"1.2.3","version":"1.3.0","hasPendingChanges":true}
+```
+
+`hasPendingChanges` reports whether the input list contains any files. An empty list returns the next patch version with `hasPendingChanges: false` so a dependency release can use it. If there is no stable baseline, an empty list returns `null` and a nonempty list returns an error.
+
+### Releasing versions
 
 `hark release VERSION` adds a new entry to `releases.json` and populates information (e.g. pinned api version).
 

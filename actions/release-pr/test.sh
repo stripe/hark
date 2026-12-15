@@ -22,17 +22,22 @@ base_tree=$(git rev-parse 'HEAD^{tree}')
 
 hark() {
   case "$1" in
-    release-candidate)
+    inspect)
+      [[ "$2" == --next-version ]]
+      changes=$(cat)
       case "$PWD" in
-        */terraform) jq -cn '{currentVersion:"2.0.0",version:"2.0.1",hasPendingChanges:(env.PENDING == "true")}' ;;
-        */syntax) jq -cn '{currentVersion:"1.0.0",version:"1.0.1",hasPendingChanges:(env.PENDING == "true")}' ;;
-        *) printf '%s\n' '{"currentVersion":"1.0.0","version":"1.0.1","hasPendingChanges":false}' ;;
+        */terraform) jq -cn --argjson changes "$changes" '{currentVersion:"2.0.0",version:"2.0.1",hasPendingChanges:($changes | length > 0)}' ;;
+        *) jq -cn --argjson changes "$changes" '{currentVersion:"1.0.0",version:"1.0.1",hasPendingChanges:($changes | length > 0)}' ;;
       esac
       ;;
     changes)
       [[ "$2" == --unreleased ]]
-      test -f dependency.change.md || return 1
-      printf '["dependency.change.md"]\n'
+      case "$PWD" in
+        */syntax|*/terraform)
+          if [[ "${PENDING:-}" == true ]]; then printf '["authored.change.md"]\n'; else printf '[]\n'; fi ;;
+        *)
+          if [[ -f dependency.change.md ]]; then printf '["dependency.change.md"]\n'; else printf '[]\n'; fi ;;
+      esac
       ;;
     release)
       [[ "$2" == --date && "$4" == -- && "$5" == 1.0.1 ]]
