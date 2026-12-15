@@ -119,7 +119,7 @@ func TestBuild_OmitsUnreleasedWhenEmpty(t *testing.T) {
 	assert.NotContains(t, build(t, fs), "Unreleased")
 }
 
-// A release without notes still appears in the changelog.
+// Every released version is represented even when there are no change notes.
 func TestBuild_RendersVersionsWithNoChanges(t *testing.T) {
 	fs := buildFixture(t, `{"releases":[
 		{"version":"1.1.0","released_on":"2024-02-01"},
