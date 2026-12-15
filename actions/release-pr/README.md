@@ -2,7 +2,7 @@
 
 Check out the base commit with `persist-credentials: false`, install Hark and any dependencies, then call the action with `prepare-command` and a PR creator `token`. The action maintains one **Version packages** PR on its reserved `head-branch`. Set `expected-creator` to reject an existing PR with a different author. Serialize calls that update or approve that PR. The action leaves a PR alone once auto-merge is enabled.
 
-The action discovers tracked Hark roots and runs `hark changes --unreleased | hark inspect --bump` in each one. If no root has pending changes, it skips preparation. Otherwise it invokes `prepare-command` once with the path to a temporary JSON file and the release date in `YYYY-MM-DD` format.
+The action discovers tracked Hark roots and runs `hark changes --unreleased | hark inspect --bump` in each one. If no root has pending changes, it skips preparation. Otherwise it invokes `prepare-command` once with the path to a temporary JSON file and the [release date](#reproducible-release-dates) in `YYYY-MM-DD` format.
 
 The JSON file lists each root relative to the checkout and its highest bump. A root with no pending changes has a null bump:
 
@@ -18,4 +18,6 @@ For validation, pass `mode: check` and the full `head-sha`. Fetch both revisions
 
 ## Reproducible release dates
 
-In `update` mode, the effective date is today's UTC date. The action records it in the proposal commit's author date. In `check` mode, it reads the date from that commit so preparation can reproduce the same files on a later day. Pass the date as [`--date`](../../README.md#reproducible-dates) to `hark new` if preparation generates changefiles. The action passes the same date to `hark release`.
+The action chooses the UTC date when it prepares a release PR, stores it as the proposal commit's author date, and passes it to `hark release`. In `check` mode, it reads that same date from the proposal commit. This lets the check reproduce the PR's files exactly, even after midnight.
+
+Use the date argument when preparation writes a date into a filename or file contents. For example, if preparation creates a dependency changefile, pass the argument to [`hark new --date`](../../README.md#reproducible-dates) so the changefile keeps the same name during verification. If preparation only updates package versions or other files that don't depend on the date, it can ignore the argument.
