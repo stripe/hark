@@ -5,17 +5,6 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 output() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
 title='Version packages'
 
-read_version() {
-  local package=$1 name directory arg version
-  local -a args=()
-  name=$(jq -r '.name' <<< "$package")
-  directory=$(jq -r '.path' <<< "$package")
-  while IFS= read -r -d '' arg; do args+=("$arg"); done < <(jq -jr '.read[] | ., "\u0000"' <<< "$package")
-  version=$(cd -- "$directory" && HARK_RELEASE_PACKAGE="$name" "${args[@]}") || fail "Could not read version for $name"
-  [[ -n "$version" && "$version" != *[[:cntrl:]]* ]] || fail "Expected one version for $name"
-  printf '%s' "$version"
-}
-
 case "$1" in
   state)
     case "$MODE" in
@@ -52,67 +41,63 @@ case "$1" in
     else
       effective_date=$(date -u +%F)
     fi
-    pending=$(mktemp "$RUNNER_TEMP/hark-pending.XXXXXXXX")
-    configs=$(mktemp "$RUNNER_TEMP/hark-configs.XXXXXXXX")
-    git ls-files -z -- '.hark/config.json' ':(glob)**/.hark/config.json' > "$configs"
-    roots='[]'
-    packages='[]'
-    while IFS= read -r -d '' config; do
-      root=$(dirname "$(dirname "$config")")
-      [[ ! -L "$config" ]] || fail "Release configuration must be a regular file: $config"
-      release=$(jq -c '
-        if type != "object" then error("expected config object")
-        elif has("release") | not then null
-        elif (.release | type) != "object" then error("release must be an object")
-        else .release end
-      ' "$config")
-      [[ "$release" != null ]] || continue
-      packages=$(jq -ce --arg root "$root" --argjson release "$release" '
-        . + ($release | if has("packages") then .packages else [] end
-          | if type != "array" then error("release.packages must be an array") else . end
-          | map(if (.name | type) == "string" and (.name | length) > 0
-                then {root: $root, name, path: (.path // $root), read: .version.read}
-                else error("invalid package name") end))
-      ' <<< "$packages")
-      changes=$(cd -- "$root" && hark changes --unreleased)
-      jq -e 'type == "array" and all(.[]; type == "string")' <<< "$changes" >/dev/null
-      if jq -e 'length > 0' <<< "$changes" >/dev/null; then
-        roots=$(jq -ce --arg root "$root" --argjson changes "$changes" '. + [{root: $root, changefiles: $changes}]' <<< "$roots")
-      fi
-    done < "$configs"
-    printf '%s\n' "$roots" > "$pending"
-    if [[ "$roots" != '[]' ]]; then
-      before=$(mktemp "$RUNNER_TEMP/hark-versions.XXXXXXXX")
-      if [[ "$MODE" == update ]]; then
-        jq -e 'all(.[]; .read | type == "array" and length > 0 and .[0] != "" and all(.[]; type == "string" and (contains("\u0000") | not)))' \
-          <<< "$packages" >/dev/null || fail 'Each release package must configure version.read as a command array'
-        while IFS= read -r package; do
-          version=$(read_version "$package")
-          jq -c --arg version "$version" '. + {version: $version}' <<< "$package" >> "$before"
-        done < <(jq -c '.[]' <<< "$packages")
-      fi
-      bash -euo pipefail -c "$(printf '%s' "$PREPARE_COMMAND")"' "$@"' hark-prepare "$pending" "$effective_date"
+    roots=$(mktemp "$RUNNER_TEMP/hark-roots.XXXXXXXX")
+    git ls-files -z -- '.hark/**' ':(glob)**/.hark/**' | jq -jRs '
+      split("\u0000") | map(select(length > 0)
+        | capture("^(?:(?<root>.*)/)?[.]hark/") | .root // ".")
+      | unique[] | ., "\u0000"
+    ' > "$roots"
+    candidates=$(mktemp "$RUNNER_TEMP/hark-candidates.XXXXXXXX")
+    while IFS= read -r -d '' root; do
+      candidate=$(cd -- "$root" && hark release-candidate)
+      jq -c --arg root "$root" 'objects | . + {root: $root}' <<< "$candidate"
+    done < "$roots" | jq -s . > "$candidates"
+
+    selected=$(mktemp "$RUNNER_TEMP/hark-selected.XXXXXXXX")
+    if jq -e 'any(.[]; .hasPendingChanges)' "$candidates" >/dev/null; then
+      bash -euo pipefail -c "$(printf '%s' "$PREPARE_COMMAND")"' "$@"' hark-prepare "$candidates" "$effective_date" > "$selected"
+    else
+      printf '[]\n' > "$selected"
     fi
     [[ $(git rev-parse HEAD) == "$BASE_SHA" ]] || fail 'The prepare command must not commit'
+    jq -es --slurpfile candidates "$candidates" '
+      ($candidates[0] | INDEX(.root)) as $byRoot
+      | length == 1 and (.[0] | type == "array"
+        and all(.[]; type == "object" and (.root | type == "string" and in($byRoot))
+          and (.packages | type == "array" and length > 0
+            and all(.[]; type == "string" and length > 0 and (test("[[:cntrl:]]") | not))))
+        and (map(.root) | length == (unique | length))
+        and ([.[].packages[]] | length == (unique | length)))
+    ' "$selected" >/dev/null || fail 'Prepare command must return a JSON array of unique candidate roots and their package names'
+    selected_count=$(jq length "$selected")
+    while IFS= read -r -d '' root && IFS= read -r -d '' version; do
+      (
+        cd -- "$root"
+        changes=$(hark changes --unreleased)
+        jq -e 'length > 0' <<< "$changes" >/dev/null || fail "Selected Hark root has no pending changefiles: $root"
+        hark release --date "$effective_date" -- "$version"
+      )
+    done < <(jq -j --slurpfile candidates "$candidates" '
+      ($candidates[0] | INDEX(.root)) as $byRoot | .[]
+      | .root, "\u0000", $byRoot[.root].version, "\u0000"
+    ' "$selected")
     git add -A
     generated_tree=$(git write-tree)
+    if [[ "$selected_count" == 0 && "$generated_tree" != "$base_tree" ]]; then
+      fail 'Prepare command changed files without selecting any releases'
+    fi
     if [[ "$MODE" == check ]]; then
       [[ "$generated_tree" != "$base_tree" ]] || fail 'No release changes were generated'
       [[ "$generated_tree" == "$(git rev-parse "$HEAD_SHA^{tree}")" ]] || fail 'Release PR does not match the generated release tree'
     elif [[ "$generated_tree" != "$base_tree" ]]; then
-      releases=$(mktemp "$RUNNER_TEMP/hark-releases.XXXXXXXX")
-      while IFS= read -r package; do
-        version=$(read_version "$package")
-        jq -ce --arg version "$version" '{name, version: $version, changed: (.version != $version)}' \
-          <<< "$package" >> "$releases"
-      done < "$before"
       summary=$(mktemp "$RUNNER_TEMP/hark-summary.XXXXXXXX")
-      jq -rs '
+      jq -r --slurpfile candidates "$candidates" '
         def code: "<code>" + @html + "</code>";
-        def bullets: if length == 0 then "None." else join("\n") end;
-        sort_by(.name)
-        | ["## Packages to release", "", (map(select(.changed) | "- \(.name | code) at \(.version | code)") | bullets)] | join("\n")
-      ' "$releases" > "$summary"
+        ($candidates[0] | INDEX(.root)) as $byRoot
+        | [.[] | .root as $root | .packages[] | {name: ., version: $byRoot[$root].version}]
+        | sort_by(.name)
+        | ["## Packages to release", "", (map("- \(.name | code) at \(.version | code)") | join("\n"))] | join("\n")
+      ' "$selected" > "$summary"
       output summary-path "$summary"
     fi
     output base-sha "$BASE_SHA"

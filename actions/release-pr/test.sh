@@ -13,25 +13,33 @@ git init -q
 git config user.email test@example.com
 git config user.name Test
 mkdir -p .hark packages/binaries packages/syntax/.hark packages/terraform/.hark
-printf '%s\n' '{"release":{"packages":[{"name":"core","version":{"read":["cat","version"]}},{"name":"binaries","path":"packages/binaries","version":{"read":["cat","version"]}},{"name":"unchanged","version":{"read":["cat","other version"]}}]}}' > .hark/config.json
-printf '%s\n' '{"release":{"packages":[{"name":"syntax","version":{"read":["cat","version"]}}]}}' > packages/syntax/.hark/config.json
-printf '%s\n' '{}' > packages/terraform/.hark/config.json
-for file in version 'other version' packages/{binaries,syntax}/version; do printf '1.0.0\n' > "$file"; done
+touch .hark/fixture packages/{syntax,terraform}/.hark/fixture
+for file in version packages/{binaries,syntax}/version; do printf '1.0.0\n' > "$file"; done
 git add .
 git commit -qm base
 base_commit=$(git rev-parse HEAD)
 base_tree=$(git rev-parse 'HEAD^{tree}')
 
 hark() {
-  [[ "$*" == 'changes --unreleased' ]] || return 1
-  case "$PWD" in
-    */terraform) return 1 ;;
+  case "$1" in
+    release-candidate)
+      case "$PWD" in
+        */terraform) jq -cn '{currentVersion:"2.0.0",version:"2.0.1",hasPendingChanges:(env.PENDING == "true")}' ;;
+        */syntax) jq -cn '{currentVersion:"1.0.0",version:"1.0.1",hasPendingChanges:(env.PENDING == "true")}' ;;
+        *) printf '%s\n' '{"currentVersion":"1.0.0","version":"1.0.1","hasPendingChanges":false}' ;;
+      esac
+      ;;
+    changes)
+      [[ "$2" == --unreleased ]]
+      test -f dependency.change.md || return 1
+      printf '["dependency.change.md"]\n'
+      ;;
+    release)
+      [[ "$2" == --date && "$4" == -- && "$5" == 1.0.1 ]]
+      printf '%s\n' "$3" > released-date
+      ;;
+    *) return 1 ;;
   esac
-  if [[ ${PENDING:-false} == true ]]; then
-    printf '%s\n' '[".hark/changes/pending.change.md"]'
-  else
-    printf '%s\n' '[]'
-  fi
 }
 export -f hark
 
@@ -51,11 +59,12 @@ date() {
 export -f date
 
 prepare_release() {
-  jq -e 'map(.root) == [".", "packages/syntax"] and all(.[]; .changefiles == [".hark/changes/pending.change.md"])' "$1" >/dev/null
+  jq -e 'map(.root) == [".", "packages/syntax", "packages/terraform"] and map(.hasPendingChanges) == [false, true, true]' "$1" >/dev/null
   [[ $# == 2 ]]
   printf '1.0.1\n' > version
   printf '1.0.1\n' > packages/binaries/version
-  printf '%s\n' "$2" > prepared-date
+  printf '%s\n' "$2" > dependency.change.md
+  printf '%s\n' '[{"root":".","packages":["core","binaries"]}]'
 }
 export -f prepare_release
 
@@ -64,15 +73,29 @@ prepare
 [[ $(sed -n 's/^tree=//p' "$GITHUB_OUTPUT") == "$base_tree" ]]
 
 export PENDING=true
-PREPARE_COMMAND=true
+PREPARE_COMMAND="printf '[]\\n'"
 prepare
 [[ $(sed -n 's/^tree=//p' "$GITHUB_OUTPUT") == "$base_tree" ]]
 
+for invalid in 'not json' '[{"root":"other","packages":["core"]}]'   '[{"root":".","packages":["core"]},{"root":".","packages":["binaries"]}]'; do
+  export invalid
+  PREPARE_COMMAND='printf "%s\\n" "$invalid"; :'
+  if prepare; then
+    echo 'Accepted an invalid selection' >&2
+    exit 1
+  fi
+done
+PREPARE_COMMAND='printf extra > extra; printf "[]\\n"; :'
+if prepare; then
+  echo 'Accepted changes without a selection' >&2
+  exit 1
+fi
+git restore --source="$base_commit" --staged --worktree -- .
 # A YAML literal-block input includes its trailing newline.
 PREPARE_COMMAND=$'prepare_release\n'
 prepare
 prepared_date=$(sed -n 's/^effective-date=//p' "$GITHUB_OUTPUT")
-[[ "$prepared_date" == 2026-09-09 ]]
+[[ "$prepared_date" == 2026-09-09 && $(cat released-date) == "$prepared_date" ]]
 prepared_tree=$(sed -n 's/^tree=//p' "$GITHUB_OUTPUT")
 summary_path=$(sed -n 's/^summary-path=//p' "$GITHUB_OUTPUT")
 diff -u - "$summary_path" <<'SUMMARY'

@@ -49,6 +49,7 @@ func newRootCmd(version string, fs afero.Fs) *cobra.Command {
 	root.AddCommand(
 		newNewCmd(g),
 		newReleaseCmd(g),
+		newReleaseCandidateCmd(g),
 		newBuildCmd(g),
 		newValidateCmd(g),
 		newInspectCmd(g),

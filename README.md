@@ -43,6 +43,8 @@ hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")
 
 ### Releasing versions
 
+`hark release-candidate` reports the current stable version, the next version, and whether there are pending changefiles as JSON. With a stable baseline and no pending entries it reports the next patch version for use in dependency releases. It does not write files.
+
 `hark release VERSION` adds a new entry to `releases.json` and populates information (e.g. pinned api version).
 
 Official SDK repositories identify themselves with a recognized language:
