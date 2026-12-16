@@ -38,15 +38,22 @@ func (gitLocator) SourcePR(ctx context.Context, repo, path string) string {
 	//
 	// `--no-renames` keeps git from calling an add a rename: changefiles are short and alike,
 	// so a commit that deletes one and adds another could otherwise lead to the wrong PR.
+	//
+	// the `--format` w/ null bytes includes information about the parent commit, so we can determine if we're failing to find because a clone is too shallow
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "log",
-		"--no-renames", "--diff-filter=A", "--format=%s", "-1", "--", name).Output()
+		"--no-renames", "--diff-filter=A", "--format=%P%x00%s", "-1", "--", name).Output()
 
 	// failing to find is fine
 	if err != nil {
 		return ""
 	}
 
-	m := squashSubjectRegex.FindStringSubmatch(strings.TrimSpace(string(out)))
+	parents, subject, _ := strings.Cut(strings.TrimSpace(string(out)), "\x00")
+	if parents == "" {
+		return ""
+	}
+
+	m := squashSubjectRegex.FindStringSubmatch(subject)
 	if m == nil {
 		return ""
 	}

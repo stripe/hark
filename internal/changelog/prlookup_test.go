@@ -31,6 +31,8 @@ func gitRepo(t *testing.T) (dir string, git func(args ...string)) {
 		require.NoError(t, err, string(out))
 	}
 	git("init", "-q")
+	// a commit with no parents never names a PR, so changefiles have to come after this one
+	git("commit", "-q", "--allow-empty", "-m", "Initial commit")
 	return dir, git
 }
 
@@ -74,6 +76,23 @@ func TestGitFinder_NonSquashCommitHasNoPR(t *testing.T) {
 	git("commit", "-q", "-m", "rename changefiles")
 
 	assert.Empty(t, gitLocator{}.SourcePR(context.Background(), "stripe/stripe-go", path))
+}
+
+// A shallow clone's oldest commit looks like it added every file, so it can't be trusted.
+func TestGitFinder_ShallowBoundaryHasNoPR(t *testing.T) {
+	dir, git := gitRepo(t)
+	writeChangefile(t, dir, "2026-09-08_xavdid_add-widgets.change.md")
+	git("add", ".")
+	git("commit", "-q", "-m", "Add widgets (#42)")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "other"), []byte("x"), 0o644))
+	git("add", ".")
+	git("commit", "-q", "-m", "Unrelated (#43)")
+
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	git("clone", "-q", "--depth", "1", "file://"+dir, shallow)
+
+	assert.Empty(t, gitLocator{}.SourcePR(context.Background(), "stripe/stripe-go",
+		filepath.Join(shallow, ".hark", "changes", "2026-09-08_xavdid_add-widgets.change.md")))
 }
 
 func TestGitFinder_OutsideARepoHasNoPR(t *testing.T) {
