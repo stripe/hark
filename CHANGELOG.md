@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- [#23](https://github.com/stripe/hark/pull/23) attempt to add `pr_url` to changefiles during `hark release`
+
 ## 1.2.1
 
 _released `2026-12-09`_
