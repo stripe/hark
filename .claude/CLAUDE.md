@@ -15,6 +15,10 @@ just format-check  # verify formatting (CI mode)
 just prepare       # format + lint + test
 ```
 
+## Testing against real repos
+
+To try a local change on an SDK checkout, run `just build` and invoke that binary, `bin/hark`, from the SDK repo (e.g. `cd ~/stripe/stripe-node && ~/stripe/hark/bin/hark validate`). Never `go build` a binary anywhere else, and don't run a globally installed `hark` to test local changes. `just validate-sdks` runs `bin/hark` across every SDK channel branch through potent; the user runs it themselves.
+
 ## Project Layout
 
 `changefile/` and `releases/` are the public API — other Go code imports them, so treat

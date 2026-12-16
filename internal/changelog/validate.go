@@ -38,6 +38,8 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 //   - changefiles: the shape of the filename, that the frontmatter parses, that the fields are
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
+//   - docs slugs: changefiles released against the same pinned API version have distinct slugs,
+//     so their Stripe docs changelog URLs don't collide
 //   - intros: the name is one a release could match, so the file won't be silently ignored
 //   - the releases file: its metadata, that every release is a valid version and date in the file's channel, and that the entries are unique and in order
 func Validate(ctx context.Context, opts Options) error {
@@ -341,7 +343,62 @@ func validateChangefiles(results []changefile.ReadResult, releasesFile *releases
 	for i, r := range results {
 		reports[i] = validateChangefile(r, releasesFile)
 	}
+	for i, errs := range checkDocsSlugCollisions(results, releasesFile) {
+		reports[i].Errors = append(reports[i].Errors, errs...)
+	}
 	return reports
+}
+
+// reports changefiles whose slugs would give two hosted changelog entries the same URL
+// Docs builds an entry's URL from its release's pinned API version and the changefile's slug.
+// Same-day GA and preview API versions also share a URL, but their changefiles live on different branches, so only the docs importer can catch those.
+func checkDocsSlugCollisions(results []changefile.ReadResult, releasesFile *releases.File) map[int][]error {
+	if releasesFile == nil {
+		return nil
+	}
+
+	type docsKey struct{ apiVersion, slug string }
+	groups := map[docsKey][]int{}
+	var keys []docsKey
+	for i, r := range results {
+		// docs skips API changes, since the API changelog already covers them
+		if r.Err != nil || r.Changefile.ReleasedInVersion == "" || r.Changefile.IsStripeAPIChange {
+			continue
+		}
+		release := releasesFile.Find(r.Changefile.ReleasedInVersion)
+		if release == nil || release.PinnedAPIVersion == "" {
+			continue
+		}
+		parts := strings.SplitN(strings.TrimSuffix(filepath.Base(r.Path), changefile.Extension), changefile.NameSep, 3)
+		if len(parts) < 3 {
+			continue
+		}
+		key := docsKey{apiVersion: release.PinnedAPIVersion, slug: strings.ToLower(parts[2])}
+		if _, seen := groups[key]; !seen {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], i)
+	}
+
+	collisions := map[int][]error{}
+	for _, key := range keys {
+		group := groups[key]
+		if len(group) < 2 {
+			continue
+		}
+		for _, i := range group {
+			var others []string
+			for _, j := range group {
+				if j != i {
+					others = append(others, filepath.Base(results[j].Path))
+				}
+			}
+			collisions[i] = append(collisions[i], fmt.Errorf(
+				"slug %q is also used by %s, and both are released against API version %s; give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+				key.slug, strings.Join(others, ", "), key.apiVersion))
+		}
+	}
+	return collisions
 }
 
 // validateChangefile collects everything wrong with one changefile. If a file can't be parsed, that's the only error reported (since we can't determine anything else)
