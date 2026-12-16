@@ -181,6 +181,21 @@ func New(ctx context.Context, opts Options, draft changefile.Changefile, newOpts
 	return path, nil
 }
 
+const migrationGuideTemplate = `# Migration guide for v%d
+
+v%d of the SDK bumps the API version to ` + "`TKTK`" + `. See the API changelog for more information: TKTK
+
+<!-- This is the migration guide for the next major version!
+If you're making breaking changes, add a new h2 header with a nice title and write a detailed guide to help users upgrade.
+You will almost certainly need before/after code examples and information about which users this change affects.
+See: https://github.com/stripe/hark#writing-a-great-migration-guide
+-->
+`
+
+// seedGuideForMajorChange makes sure the guide for the major after the latest GA release
+// exists, returning its path. It returns "" without error for repos that aren't SDKs and
+// repos with no GA release (including beta and private preview release files), since
+// there's no major to name a guide for.
 func seedGuideForMajorChange(opts Options) (string, error) {
 	releaseFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
 	if err != nil {
@@ -199,7 +214,29 @@ func seedGuideForMajorChange(opts Options) (string, error) {
 		return "", nil
 	}
 
-	return seedNextMigrationGuide(opts, latest.Version)
+	major, _ := releases.Major(latest.Version)
+	next := major + 1
+	path := opts.migrationGuidePath(next)
+
+	exists, err := afero.Exists(opts.Fs, path)
+	if err != nil {
+		return "", fmt.Errorf("checking %s: %w", path, err)
+	}
+	if exists {
+		return path, nil
+	}
+
+	dir := opts.migrationGuidesDir()
+	if err := opts.Fs.MkdirAll(dir, 0755); err != nil {
+		return "", fmt.Errorf("creating %s: %w", dir, err)
+	}
+	guide := fmt.Sprintf(migrationGuideTemplate, next, next)
+	if err := afero.WriteFile(opts.Fs, path, []byte(guide), 0644); err != nil {
+		return "", fmt.Errorf("writing %s: %w", path, err)
+	}
+
+	_, err = fmt.Fprintf(opts.Out, "seeded %s\n", path)
+	return path, err
 }
 
 // supplement `draft` with data from a `pr`

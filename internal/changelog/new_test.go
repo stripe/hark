@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -634,6 +635,25 @@ func TestNew_FullyExplicitNeedsNoLookup(t *testing.T) {
 	assert.Equal(t, "* Add support for `widgets`", cf.Body)
 }
 
+// guidePath is where the migration guide for a major version would be.
+func guidePath(major int) string {
+	return HarkDir + "/" + MigrationGuidesDir + "/" + MigrationGuideName(major)
+}
+
+// refusesToCreate is a filesystem that won't create one path, so a test can watch what
+// happens when seeding the migration guide fails.
+type refusesToCreate struct {
+	afero.Fs
+	path string
+}
+
+func (r refusesToCreate) OpenFile(name string, flag int, perm os.FileMode) (afero.File, error) {
+	if name == r.path {
+		return nil, errors.New("disk is on fire")
+	}
+	return r.Fs.OpenFile(name, flag, perm)
+}
+
 // writeReleases puts a releases file into a [newFixture] repo.
 func writeReleases(t *testing.T, fs afero.Fs, versionsJSON string) {
 	t.Helper()
@@ -655,12 +675,20 @@ func TestNew_MajorChangeSeedsTheNextMigrationGuide(t *testing.T) {
 
 	guide, err := afero.ReadFile(fs, guidePath(4))
 	require.NoError(t, err)
-	assert.Contains(t, string(guide), "v4")
+
+	// It opens with a title naming the major it covers (not the latest release's), so a
+	// reader who found the file on its own knows which upgrade it is about. The rest is
+	// the instructions for writing it.
+	firstLine, rest, _ := strings.Cut(string(guide), "\n")
+	assert.True(t, strings.HasPrefix(firstLine, "# "), "leads with an h1, got %q", firstLine)
+	assert.Contains(t, firstLine, "v4")
+	assert.NotContains(t, string(guide), "v3")
+	assert.NotEmpty(t, strings.TrimSpace(rest))
+
 	assert.Contains(t, out.String(), guidePath(4))
 }
 
-// Like `release`, whatever is in the guide is someone's work in progress. The author is
-// still pointed at it.
+// Whatever is in the guide is someone's work in progress. The author is still pointed at it.
 func TestNew_MajorChangeLeavesAnExistingMigrationGuideAlone(t *testing.T) {
 	fs, out, opts := newFixture(t)
 	writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
@@ -695,8 +723,8 @@ func TestNew_SmallerChangesSeedNoMigrationGuide(t *testing.T) {
 	}
 }
 
-// Wherever `release` wouldn't seed a guide, there's no major to name one for, so `new`
-// writes the changefile and nothing else.
+// Without an SDK's GA release there's no major to name a guide for, so `new` writes the
+// changefile and nothing else.
 func TestNew_MajorChangeWithoutAGuideToSeed(t *testing.T) {
 	for name, versionsJSON := range map[string]string{
 		"no releases file": "",

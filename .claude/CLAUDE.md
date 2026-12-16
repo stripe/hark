@@ -37,7 +37,7 @@ caller holding several checkouts can work through them one at a time. Don't add
 path flags.
 
 Migration guides are the one thing under `.hark/` that hark writes but never reads:
-`release` seeds the next major's guide and the `require-migration-guide` action
+`new` seeds the next major's guide when it writes a `major` changefile, and the `require-migration-guide` action
 watches the directory. So the name is a convention two places have to agree on, not
 something a lookup would catch — `MigrationGuideName` and the action's
 `.hark/migration-guides/` glob have to match.

@@ -12,6 +12,7 @@ _released `2026-12-09`_
 
 - add the `hark changes` command to list changefiles in a release (`--release VERSION`) or the unreleased queue (`--unreleased`).
 - `hark inspect` reads a JSON array of paths from stdin when no paths are given as arguments, so you can pipe `hark changes` directly into it.
+- [#17](https://github.com/stripe/hark/pull/17) move migration guide seeding behavior from `hark release` to `hark new`
 - [#9](https://github.com/stripe/hark/pull/9) `hark validate` and `hark release` fail if anything under `.hark/` or `CHANGELOG.md` is a symbolic link
 
 ### Github Actions
