@@ -286,6 +286,7 @@ func TestRelease(t *testing.T) {
 		"--pinned-api-version", "2024-01-01", "--minimum-runtime-version", "3.10")
 	require.NoError(t, err)
 	assert.Contains(t, out, "released 1.1.0")
+	assert.NotContains(t, out, "pull request")
 
 	versions, err := afero.ReadFile(fs, ".hark/releases.json")
 	require.NoError(t, err)

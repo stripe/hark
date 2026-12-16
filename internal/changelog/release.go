@@ -19,7 +19,15 @@ import (
 //
 // An entry for the version may already exist. Values it records are kept, and anything passed
 // that contradicts one is an error.
+//
+// A pending changefile without a pr_url gets the pull request that added it, when one can be found.
 func Release(ctx context.Context, opts Options, release releases.Release) error {
+	return cutRelease(ctx, opts, release, gitLocator{})
+}
+
+// cutRelease is [Release] with the PR lookup swappable, so tests don't read this repo's git
+// history. A nil prs skips the lookup.
+func cutRelease(ctx context.Context, opts Options, release releases.Release, locator prLocator) error {
 	opts = opts.withDefaults()
 
 	if release.Version == "" {
@@ -57,6 +65,12 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		}
 	}
 
+	if locator != nil {
+		if err := fillPRUrls(ctx, opts, locator, repository(releaseFile.Metadata), pending); err != nil {
+			return err
+		}
+	}
+
 	// The releases file is written first.
 	// If a changefile write fails after this, the release exists with fewer changes than it should
 	// (which is recoverable by re-running `release`).
@@ -90,6 +104,32 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	}
 
 	return Build(ctx, opts)
+}
+
+// fillPRUrls sets the pr_url of each pending changefile that lacks one to the pull request that
+// added it. It's best-effort: the field is optional, so a changefile with no PR to find is left alone.
+func fillPRUrls(ctx context.Context, opts Options, finder prLocator, repo string, pending []*changefile.Changefile) error {
+	// without a repo, there's nowhere to look (and nothing validate would accept)
+	if repo == "" {
+		return nil
+	}
+
+	for _, c := range pending {
+		if c.PRUrl != "" {
+			continue
+		}
+
+		found := finder.SourcePR(ctx, repo, c.SourcePath)
+		if found == "" {
+			continue
+		}
+
+		c.PRUrl = found
+		if _, err := fmt.Fprintf(opts.Out, "set the pr_url of %s to %s\n", c.SourcePath, found); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const migrationGuideTemplate = `# Migration guide for v%d

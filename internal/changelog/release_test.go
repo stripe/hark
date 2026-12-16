@@ -48,10 +48,78 @@ func releasedVersions(t *testing.T, fs afero.Fs) *releases.File {
 
 const pendingChangefile = "---\ntitle: \"Add widgets\"\n---\n"
 
+// stubPRs answers IntroducingPR from a map of path to URL, recording what it was asked.
+type stubPRs struct {
+	urls  map[string]string
+	asked []string
+}
+
+func (s *stubPRs) SourcePR(_ context.Context, repo, path string) string {
+	s.asked = append(s.asked, repo+" "+path)
+	return s.urls[path]
+}
+
+func TestRelease_FillsMissingPRUrl(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
+	})
+	path := changesFixtureDir + "/2026-09-08_xavdid_add-widgets.change.md"
+	prs := &stubPRs{urls: map[string]string{path: "https://github.com/stripe/stripe-go/pull/42"}}
+
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, prs))
+
+	assert.Equal(t, []string{"stripe/stripe-go " + path}, prs.asked)
+	cf := read(t, fs, path)
+	assert.Equal(t, "https://github.com/stripe/stripe-go/pull/42", cf.PRUrl)
+	assert.Contains(t, opts.Out.(*bytes.Buffer).String(), "set the pr_url of "+path)
+
+	changelog, err := afero.ReadFile(fs, changelogPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(changelog), "* [#42](https://github.com/stripe/stripe-go/pull/42) Add widgets")
+}
+
+// An existing pr_url is the author's call, and a released changefile is history.
+func TestRelease_LeavesPRUrlsItDoesNotNeed(t *testing.T) {
+	_, opts := releaseFixture(t, `{"releases":[{"version":"1.0.0","released_on":"2026-01-01"}]}`, map[string]string{
+		"2026-01-01_xavdid_old.change.md":    "---\ntitle: \"Old\"\nreleased_in_version: \"1.0.0\"\n---\n",
+		"2026-09-08_xavdid_linked.change.md": "---\ntitle: \"Linked\"\npr_url: \"https://github.com/stripe/stripe-go/pull/1\"\n---\n",
+	})
+	prs := &stubPRs{}
+
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, prs))
+
+	assert.Empty(t, prs.asked)
+}
+
+// The field is optional, so a changefile with no PR to find is released without one, quietly.
+func TestRelease_NoPRFoundIsSilent(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
+	})
+
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, &stubPRs{}))
+
+	cf := read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md")
+	assert.Empty(t, cf.PRUrl)
+	assert.Equal(t, "1.0.0", cf.ReleasedInVersion)
+	assert.NotContains(t, opts.Out.(*bytes.Buffer).String(), "pr_url")
+}
+
+// A nil locator is how the rest of these tests opt out.
+func TestRelease_NilLocatorSkipsLookup(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
+	})
+
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil))
+
+	assert.Empty(t, read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md").PRUrl)
+}
+
 func TestRelease_RequiresVersion(t *testing.T) {
 	_, opts := releaseFixture(t, `{"releases":[]}`, nil)
 
-	require.Error(t, Release(context.Background(), opts, releases.Release{}))
+	require.Error(t, cutRelease(context.Background(), opts, releases.Release{}, nil))
 }
 
 // The whole operation: pending changes get stamped, the version gets recorded, and
@@ -61,7 +129,7 @@ func TestRelease_StampsRecordsAndRebuilds(t *testing.T) {
 		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
 	})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil))
 
 	// stamped
 	cf := read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md")
@@ -86,7 +154,7 @@ func TestRelease_KeepsCommentsInTheChangefileOnly(t *testing.T) {
 			"<!-- reviewers: is this clear? -->\nSome detail.\n",
 	})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil))
 
 	cf := read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md")
 	assert.Equal(t, "<!-- reviewers: is this clear? -->\nSome detail.", cf.Body)
@@ -105,7 +173,7 @@ func TestRelease_LeavesAlreadyReleasedChangesAlone(t *testing.T) {
 			"2026-09-08_xavdid_pending.change.md": pendingChangefile,
 		})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil))
 
 	assert.Equal(t, "1.0.0", read(t, fs, changesFixtureDir+"/2026-01-14_xavdid_shipped.change.md").ReleasedInVersion)
 	assert.Equal(t, "1.1.0", read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_pending.change.md").ReleasedInVersion)
@@ -118,7 +186,7 @@ func TestRelease_InheritsPinnedAndRuntimeVersions(t *testing.T) {
 		{"version":"1.0.0","released_on":"2026-01-15","pinned_api_version":"2026-01-01.dahlia","minimum_runtime_version":"3.9"}
 	]}`, nil)
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil))
 
 	entry := releasedVersions(t, fs).Find("1.1.0")
 	require.NotNil(t, entry)
@@ -137,9 +205,9 @@ func TestRelease_BackportInheritsFromItsOwnLine(t *testing.T) {
 	]}`, nil)
 
 	// Dated after 13.5.0 but before 15.0.0, so it lands between them in the file.
-	require.NoError(t, Release(context.Background(), opts, releases.Release{
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{
 		Version: "13.5.1", ReleasedOn: "2026-04-01",
-	}))
+	}, nil))
 
 	entry := releasedVersions(t, fs).Find("13.5.1")
 	require.NotNil(t, entry)
@@ -152,11 +220,11 @@ func TestRelease_ExplicitValuesOverrideWhatWouldBeInherited(t *testing.T) {
 		{"version":"1.0.0","released_on":"2026-01-15","pinned_api_version":"2026-01-01.dahlia","minimum_runtime_version":"3.9"}
 	]}`, nil)
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{
 		Version:               "1.1.0",
 		PinnedAPIVersion:      "2026-08-26.dahlia",
 		MinimumRuntimeVersion: "3.10",
-	}))
+	}, nil))
 
 	entry := releasedVersions(t, fs).Find("1.1.0")
 	require.NotNil(t, entry)
@@ -173,10 +241,10 @@ func TestRelease_InheritsFromTheReleaseBelowIt(t *testing.T) {
 	]}`, nil)
 
 	// Dated between the two, so it lands under 87.0.0 and above 86.4.0.
-	require.NoError(t, Release(context.Background(), opts, releases.Release{
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{
 		Version:    "86.4.1",
 		ReleasedOn: "2026-08-25",
-	}))
+	}, nil))
 
 	entry := releasedVersions(t, fs).Find("86.4.1")
 	require.NotNil(t, entry)
@@ -191,10 +259,10 @@ func TestRelease_BackportLandsByDate(t *testing.T) {
 		{"version":"86.4.0","released_on":"2026-08-20"}
 	]}`, nil)
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{
 		Version:    "86.4.1",
 		ReleasedOn: "2026-08-25",
-	}))
+	}, nil))
 
 	got := releasedVersions(t, fs)
 	assert.Equal(t, "86.4.1", got.Releases[1].Version)
@@ -210,7 +278,7 @@ func TestRelease_UsesAPreCreatedEntry(t *testing.T) {
 		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
 	})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil))
 
 	got := releasedVersions(t, fs)
 	entry := got.Find("1.1.0")
@@ -232,7 +300,7 @@ func TestRelease_RefusesWhenTheRepoDoesNotValidate(t *testing.T) {
 		"2026-09-08_xavdid_add-widgets.change.md": "---\ntitle: \"" + placeholderTitle + "\"\n---\n",
 	})
 
-	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0"})
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not releasing 1.0.0")
 
@@ -271,10 +339,10 @@ func TestRelease_PatchesABlankFieldOnAPreCreatedEntry(t *testing.T) {
 		{"version":"1.1.0","released_on":"2026-09-01","minimum_runtime_version":"3.10"}
 	]}`, nil)
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{
 		Version:          "1.1.0",
 		PinnedAPIVersion: "2026-08-26.dahlia",
-	}))
+	}, nil))
 
 	entry := releasedVersions(t, fs).Find("1.1.0")
 	require.NotNil(t, entry)
@@ -289,10 +357,10 @@ func TestRelease_RefusesConflictingValues(t *testing.T) {
 		{"version":"1.1.0","released_on":"2026-09-01","pinned_api_version":"2026-08-26.dahlia"}
 	]}`, nil)
 
-	err := Release(context.Background(), opts, releases.Release{
+	err := cutRelease(context.Background(), opts, releases.Release{
 		Version:          "1.1.0",
 		PinnedAPIVersion: "2026-07-29.dahlia",
-	})
+	}, nil)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "pinned_api_version")
@@ -306,11 +374,11 @@ func TestRelease_ReportsEveryConflict(t *testing.T) {
 		{"version":"1.1.0","released_on":"2026-09-01","pinned_api_version":"2026-08-26.dahlia","minimum_runtime_version":"3.10"}
 	]}`, nil)
 
-	err := Release(context.Background(), opts, releases.Release{
+	err := cutRelease(context.Background(), opts, releases.Release{
 		Version:               "1.1.0",
 		PinnedAPIVersion:      "2026-07-29.dahlia",
 		MinimumRuntimeVersion: "3.9",
-	})
+	}, nil)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "pinned_api_version")
@@ -326,10 +394,10 @@ func TestRelease_AConflictWritesNothing(t *testing.T) {
 		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
 	})
 
-	err := Release(context.Background(), opts, releases.Release{
+	err := cutRelease(context.Background(), opts, releases.Release{
 		Version:          "1.1.0",
 		PinnedAPIVersion: "2026-07-29.dahlia",
-	})
+	}, nil)
 	require.Error(t, err)
 
 	assert.Empty(t, read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md").ReleasedInVersion)
@@ -347,7 +415,7 @@ func TestRelease_WithNoPendingChanges(t *testing.T) {
 			"2026-01-14_xavdid_shipped.change.md": "---\ntitle: \"Shipped\"\nreleased_in_version: \"1.0.0\"\n---\n",
 		})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil))
 
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
@@ -362,7 +430,7 @@ func TestRelease_PicksUpAnIntroWrittenAhead(t *testing.T) {
 	opts.Out = &out
 	writeIntro(t, fs, "2.0.0", "The one where the client got a rewrite.")
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "2.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "2.0.0"}, nil))
 
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
@@ -379,7 +447,7 @@ func TestRelease_SaysWhereAnIntroWouldGo(t *testing.T) {
 	_, opts := releaseFixture(t, `{"releases":[]}`, nil)
 	opts.Out = &out
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "2.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "2.0.0"}, nil))
 
 	assert.Contains(t, out.String(), ".hark/intros/intro-2.0.0.md")
 }
@@ -389,7 +457,7 @@ func TestRelease_DoesNotBorrowAnotherReleasesIntro(t *testing.T) {
 	fs, opts := releaseFixture(t, `{"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`, nil)
 	writeIntro(t, fs, "1.0.0", "Belongs to 1.0.0.")
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil))
 
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
@@ -405,7 +473,7 @@ func TestRelease_ReportsWhatItDid(t *testing.T) {
 	opts.Out = &out
 	_ = fs
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil))
 
 	assert.Contains(t, out.String(), "released 1.0.0 on 2026-09-09 (2 changes)")
 	assert.Contains(t, out.String(), "wrote CHANGELOG.md")
@@ -425,7 +493,7 @@ func TestRelease_PreservesChangefileContents(t *testing.T) {
 			"---\n\n- widgets can now be created\n  - and destroyed\n",
 	})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil))
 
 	cf := read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md")
 	assert.Equal(t, "Add support for widgets", cf.Title)
@@ -444,7 +512,7 @@ func TestRelease_RequiresAVersionsFile(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	var out bytes.Buffer
 
-	err := Release(context.Background(), Options{Fs: fs, Out: &out}, releases.Release{Version: "1.0.0"})
+	err := cutRelease(context.Background(), Options{Fs: fs, Out: &out}, releases.Release{Version: "1.0.0"}, nil)
 	require.Error(t, err)
 }
 
@@ -455,7 +523,7 @@ func TestRelease_RefusesAnInvalidVersion(t *testing.T) {
 		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
 	})
 
-	err := Release(context.Background(), opts, releases.Release{Version: "2.1.0rc1"})
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "2.1.0rc1"}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a valid version")
 
@@ -471,7 +539,7 @@ func TestRelease_RefusesAVersionFromAnotherChannel(t *testing.T) {
 		`{"metadata":{"language":"go","channel":"beta"},"releases":[]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	err := Release(context.Background(), opts, releases.Release{Version: "1.2.0"})
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "1.2.0"}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "1.2.0 is a ga version, but .hark/releases.json records beta releases")
 
@@ -484,7 +552,7 @@ func TestRelease_AcceptsAVersionInTheFilesChannel(t *testing.T) {
 		`{"metadata":{"language":"go","channel":"beta"},"releases":[]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.2.0-beta.1"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.2.0-beta.1"}, nil))
 
 	recorded := releasedVersions(t, fs).Releases
 	require.Len(t, recorded, 1)
@@ -501,7 +569,7 @@ func TestRelease_RefusesAVersionAlreadyRecordedUnderAnotherSpelling(t *testing.T
 		`{"metadata":{"language":"python","channel":"beta"},"releases":[{"version":"1.0.0-beta.1","released_on":"2026-09-08"}]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0b1"})
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0b1"}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "1.0.0b1 is already recorded as 1.0.0-beta.1")
 
@@ -519,7 +587,7 @@ func TestRelease_AcceptsTheSpellingAlreadyRecorded(t *testing.T) {
 		`{"metadata":{"language":"python","channel":"beta"},"releases":[{"version":"1.0.0b1","released_on":"2026-09-08"}]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.0.0b1"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0b1"}, nil))
 
 	recorded := releasedVersions(t, fs).Releases
 	require.Len(t, recorded, 1)
@@ -539,7 +607,7 @@ func TestRelease_SeedsTheNextMajorsMigrationGuide(t *testing.T) {
 	fs, opts := releaseFixture(t, `{"releases":[]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "2.3.4"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "2.3.4"}, nil))
 
 	guide, err := afero.ReadFile(fs, guidePath(3))
 	require.NoError(t, err)
@@ -560,7 +628,7 @@ func TestRelease_MigrationGuideTitleMatchesItsName(t *testing.T) {
 	fs, opts := releaseFixture(t, `{"releases":[]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "9.0.1"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "9.0.1"}, nil))
 
 	guide, err := afero.ReadFile(fs, guidePath(10))
 	require.NoError(t, err)
@@ -575,7 +643,7 @@ func TestRelease_LeavesAnExistingMigrationGuideAlone(t *testing.T) {
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 	require.NoError(t, afero.WriteFile(fs, guidePath(3), []byte("## Upgrading to v3\n"), 0o644))
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "2.3.4"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "2.3.4"}, nil))
 
 	guide, err := afero.ReadFile(fs, guidePath(3))
 	require.NoError(t, err)
@@ -603,7 +671,7 @@ func TestRelease_SurvivesAFailureToSeedTheMigrationGuide(t *testing.T) {
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 	opts.Fs = refusesToCreate{Fs: fs, path: guidePath(3)}
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "2.3.4"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "2.3.4"}, nil))
 
 	// The release stands, and the changelog was still rebuilt.
 	assert.Equal(t, "2.3.4",
@@ -624,7 +692,7 @@ func TestRelease_GenericRepositoryDoesNotSeedMigrationGuide(t *testing.T) {
 		`{"metadata":{"repository":"octocat/widgets","channel":"ga"},"releases":[]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "3.0.0"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "3.0.0"}, nil))
 
 	exists, err := afero.Exists(fs, guidePath(4))
 	require.NoError(t, err)
@@ -638,7 +706,7 @@ func TestRelease_PrereleasesSeedNoMigrationGuide(t *testing.T) {
 		`{"metadata":{"language":"go","channel":"beta"},"releases":[]}`,
 		map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-	require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "3.0.0-beta.1"}))
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "3.0.0-beta.1"}, nil))
 
 	for _, major := range []int{3, 4} {
 		exists, err := afero.Exists(fs, guidePath(major))
@@ -655,7 +723,7 @@ func TestRelease_RefusesALinkedChangelog(t *testing.T) {
 	require.NoError(t, afero.WriteFile(fs, changelogPath, []byte("# Changelog\n"), 0o644))
 	opts.Fs = withLinks(fs, changelogPath)
 
-	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0"})
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "symbolic link")
 
@@ -674,7 +742,7 @@ func TestRelease_RefusesALinkedReleasesFileWithoutReadingIt(t *testing.T) {
 	require.NoError(t, afero.WriteFile(fs, versionsFixturePath, []byte("not json"), 0o644))
 	opts.Fs = withLinks(fs, versionsFixturePath)
 
-	err := Release(context.Background(), opts, releases.Release{Version: "1.0.0"})
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "1 files are symbolic links")
 	assert.NotErrorIs(t, err, errFollowedLink)
@@ -692,8 +760,8 @@ func TestRelease_RepositoryReleasesAnyChannel(t *testing.T) {
 				`{"metadata":`+metadata+`,"releases":[{"version":"1.0.0","released_on":"2026-09-01"}]}`,
 				map[string]string{"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile})
 
-			require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0-beta.1"}))
-			require.NoError(t, Release(context.Background(), opts, releases.Release{Version: "1.1.0"}))
+			require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0-beta.1"}, nil))
+			require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil))
 
 			f := releasedVersions(t, fs)
 			assert.NotNil(t, f.Find("1.1.0-beta.1"))
