@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [#26](https://github.com/stripe/hark/pull/26) validate that changefiles don't contain smart punctuation or generic link text
 - [#24](https://github.com/stripe/hark/pull/24) validate that slugs are unique within a pinned API version
 - [#23](https://github.com/stripe/hark/pull/23) attempt to add `pr_url` to changefiles during `hark release`
 
