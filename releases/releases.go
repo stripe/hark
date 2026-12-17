@@ -102,3 +102,17 @@ func (f *File) Find(version string) *Release {
 func (f *File) IsSDK() bool {
 	return f.Metadata.Language != ""
 }
+
+// Latest returns the highest version in channel, which isn't necessarily the most
+// recently released one (a backport can come out after a newer major). It returns nil
+// if channel has no releases.
+func (f *File) Latest(channel string) *Release {
+	var latest *Release
+	for i := range f.Releases {
+		r := &f.Releases[i]
+		if c, _ := Channel(r.Version); c == channel && (latest == nil || Compare(r.Version, latest.Version) > 0) {
+			latest = r
+		}
+	}
+	return latest
+}

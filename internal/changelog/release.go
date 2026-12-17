@@ -81,58 +81,7 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 		return err
 	}
 
-	if releaseFile.IsSDK() {
-		if seedErr := seedNextMigrationGuide(opts, entry.Version); seedErr != nil {
-			if _, err := fmt.Fprintf(opts.Out, "warning: failed to proactively create the next migration guide (%v); you can safely ignore this. The release was not affected\n", seedErr); err != nil {
-				return err
-			}
-		}
-	}
-
 	return Build(ctx, opts)
-}
-
-const migrationGuideTemplate = `# Migration guide for v%d
-
-v%d of the SDK bumps the API version to ` + "`TKTK`" + `. See the API changelog for more information: TKTK
-
-<!-- This is the migration guide for the next major version!
-If you're making breaking changes, add a new h2 header with a nice title and write a detailed guide to help users upgrade.
-You will almost certainly need before/after code examples and information about which users this change affects.
-See: https://github.com/stripe/hark#writing-a-great-migration-guide
--->
-`
-
-// in general, we always want the next migration guide available, so we create it proactively when we're making releases
-func seedNextMigrationGuide(opts Options, version string) error {
-	// only write a new migration guides for GA
-	if channel, _ := releases.Channel(version); channel != releases.ChannelGA {
-		return nil
-	}
-
-	major, _ := releases.Major(version)
-	next := major + 1
-	path := opts.migrationGuidePath(next)
-
-	exists, err := afero.Exists(opts.Fs, path)
-	if err != nil {
-		return fmt.Errorf("checking %s: %w", path, err)
-	}
-	if exists {
-		return nil
-	}
-
-	dir := opts.migrationGuidesDir()
-	if err := opts.Fs.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("creating %s: %w", dir, err)
-	}
-	guide := fmt.Sprintf(migrationGuideTemplate, next, next)
-	if err := afero.WriteFile(opts.Fs, path, []byte(guide), 0644); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-
-	_, err = fmt.Fprintf(opts.Out, "proactively seeded the %s migration guide\n", path)
-	return err
 }
 
 // reportIntro says whether this release has an introduction, and where one would

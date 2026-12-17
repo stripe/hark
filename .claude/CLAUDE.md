@@ -24,7 +24,7 @@ meant to be embedded, and exports only `Execute`.
 - `main.go` — entrypoint, version injection via ldflags
 - `cmd/` — cobra commands (thin shells that parse args and delegate)
 - `changefile/` — **public**: changefile struct, frontmatter parsing, validation, serialization, recursive/parallel reading, filename generation (`Name`/`ValidateName`)
-- `releases/` — **public**: `releases.json` read/write, release comparison (`Compare`), version validity (`IsVersionValid`), date-ordered `Insert`, semver-order `Predecessors`, duplicate detection (`FirstDuplicate`), and release channel (`Channel`) derived from version suffixes
+- `releases/` — **public**: `releases.json` read/write, release comparison (`Compare`), version validity (`IsVersionValid`), date-ordered `Insert`, semver-order `Predecessors`, highest version in a channel (`Latest`), duplicate detection (`FirstDuplicate`), and release channel (`Channel`) derived from version suffixes
 - `internal/changelog/` — high-level operations behind each CLI command (build, validate, release, new)
 
 ## Fixed layout
@@ -37,7 +37,7 @@ caller holding several checkouts can work through them one at a time. Don't add
 path flags.
 
 Migration guides are the one thing under `.hark/` that hark writes but never reads:
-`release` seeds the next major's guide and the `require-migration-guide` action
+`new` seeds the next major's guide when it writes a `major` changefile, and the `require-migration-guide` action
 watches the directory. So the name is a convention two places have to agree on, not
 something a lookup would catch — `MigrationGuideName` and the action's
 `.hark/migration-guides/` glob have to match.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -632,4 +633,169 @@ func TestNew_FullyExplicitNeedsNoLookup(t *testing.T) {
 	assert.True(t, cf.IsStripeAPIChange)
 	assert.Empty(t, cf.JiraTicketsClosed)
 	assert.Equal(t, "* Add support for `widgets`", cf.Body)
+}
+
+// guidePath is where the migration guide for a major version would be.
+func guidePath(major int) string {
+	return HarkDir + "/" + MigrationGuidesDir + "/" + MigrationGuideName(major)
+}
+
+// refusesToCreate is a filesystem that won't create one path, so a test can watch what
+// happens when seeding the migration guide fails.
+type refusesToCreate struct {
+	afero.Fs
+	path string
+}
+
+func (r refusesToCreate) OpenFile(name string, flag int, perm os.FileMode) (afero.File, error) {
+	if name == r.path {
+		return nil, errors.New("disk is on fire")
+	}
+	return r.Fs.OpenFile(name, flag, perm)
+}
+
+// writeReleases puts a releases file into a [newFixture] repo.
+func writeReleases(t *testing.T, fs afero.Fs, versionsJSON string) {
+	t.Helper()
+	require.NoError(t, afero.WriteFile(fs, versionsFixturePath, []byte(versionsJSON), 0o644))
+}
+
+// A breaking change belongs in the guide for the major after the latest GA release, which
+// the require-migration-guide check wants touched, so it's there to edit.
+func TestNew_MajorChangeSeedsTheNextMigrationGuide(t *testing.T) {
+	fs, out, opts := newFixture(t)
+	// Out of order on purpose: the latest GA release is the highest, not the first listed.
+	writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
+		{"version":"2.9.0","released_on":"2026-09-01"},
+		{"version":"3.1.0","released_on":"2026-08-01"}
+	]}`)
+
+	_, err := newChange(t, opts, changefile.Changefile{SemverLevel: changefile.SemverLevelMajor}, NewOptions{})
+	require.NoError(t, err)
+
+	guide, err := afero.ReadFile(fs, guidePath(4))
+	require.NoError(t, err)
+
+	// It opens with a title naming the major it covers (not the latest release's), so a
+	// reader who found the file on its own knows which upgrade it is about. The rest is
+	// the instructions for writing it.
+	firstLine, rest, _ := strings.Cut(string(guide), "\n")
+	assert.True(t, strings.HasPrefix(firstLine, "# "), "leads with an h1, got %q", firstLine)
+	assert.Contains(t, firstLine, "v4")
+	assert.NotContains(t, string(guide), "v3")
+	assert.NotEmpty(t, strings.TrimSpace(rest))
+
+	assert.Contains(t, out.String(), guidePath(4))
+}
+
+// Whatever is in the guide is someone's work in progress. The author is still pointed at it.
+func TestNew_MajorChangeLeavesAnExistingMigrationGuideAlone(t *testing.T) {
+	fs, out, opts := newFixture(t)
+	writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
+		{"version":"3.1.0","released_on":"2026-08-01"}
+	]}`)
+	require.NoError(t, afero.WriteFile(fs, guidePath(4), []byte("## Upgrading to v4\n"), 0o644))
+
+	_, err := newChange(t, opts, changefile.Changefile{SemverLevel: changefile.SemverLevelMajor}, NewOptions{})
+	require.NoError(t, err)
+
+	guide, err := afero.ReadFile(fs, guidePath(4))
+	require.NoError(t, err)
+	assert.Equal(t, "## Upgrading to v4\n", string(guide))
+	assert.Contains(t, out.String(), guidePath(4))
+}
+
+func TestNew_SmallerChangesSeedNoMigrationGuide(t *testing.T) {
+	for _, level := range []string{"", changefile.SemverLevelMinor, changefile.SemverLevelPatch} {
+		t.Run(level, func(t *testing.T) {
+			fs, _, opts := newFixture(t)
+			writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
+				{"version":"3.1.0","released_on":"2026-08-01"}
+			]}`)
+
+			_, err := newChange(t, opts, changefile.Changefile{SemverLevel: level}, NewOptions{})
+			require.NoError(t, err)
+
+			exists, err := afero.DirExists(fs, HarkDir+"/"+MigrationGuidesDir)
+			require.NoError(t, err)
+			assert.False(t, exists)
+		})
+	}
+}
+
+// Without an SDK's GA release there's no major to name a guide for, so `new` writes the
+// changefile and nothing else.
+func TestNew_MajorChangeWithoutAGuideToSeed(t *testing.T) {
+	for name, versionsJSON := range map[string]string{
+		"no releases file": "",
+		"generic repository": `{"metadata":{"repository":"octocat/widgets","channel":"ga"},"releases":[
+			{"version":"3.1.0","released_on":"2026-08-01"}
+		]}`,
+		"no releases yet": `{"metadata":{"language":"go","channel":"ga"},"releases":[]}`,
+		"beta releases file": `{"metadata":{"language":"go","channel":"beta"},"releases":[
+			{"version":"4.0.0-beta.1","released_on":"2026-08-01"}
+		]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, out, opts := newFixture(t)
+			if versionsJSON != "" {
+				writeReleases(t, fs, versionsJSON)
+			}
+
+			_, err := newChange(t, opts, changefile.Changefile{SemverLevel: changefile.SemverLevelMajor}, NewOptions{})
+			require.NoError(t, err)
+
+			exists, err := afero.DirExists(fs, HarkDir+"/"+MigrationGuidesDir)
+			require.NoError(t, err)
+			assert.False(t, exists)
+			assert.NotContains(t, out.String(), MigrationGuidesDir)
+		})
+	}
+}
+
+// The changefile is already written by the time the guide is seeded, so trouble with the
+// guide is reported rather than failing the command.
+func TestNew_SurvivesAFailureToSeedTheMigrationGuide(t *testing.T) {
+	fs, out, opts := newFixture(t)
+	writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
+		{"version":"3.1.0","released_on":"2026-08-01"}
+	]}`)
+	opts.Fs = refusesToCreate{Fs: fs, path: guidePath(4)}
+
+	path, err := newChange(t, opts, changefile.Changefile{SemverLevel: changefile.SemverLevelMajor}, NewOptions{})
+	require.NoError(t, err)
+
+	assert.Equal(t, changefile.SemverLevelMajor, read(t, fs, path).SemverLevel)
+	assert.Contains(t, out.String(), "disk is on fire")
+}
+
+// Like `release` and `build`, `new` writes under .hark/, so it refuses to while anything
+// there is a link that could point the write outside the repo.
+func TestNew_RefusesSymlinks(t *testing.T) {
+	for name, link := range map[string]string{
+		"linked changes dir":          HarkDir + "/changes",
+		"linked migration guides dir": HarkDir + "/" + MigrationGuidesDir,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, _, opts := newFixture(t)
+			writeReleases(t, fs, `{"metadata":{"language":"go","channel":"ga"},"releases":[
+				{"version":"3.1.0","released_on":"2026-08-01"}
+			]}`)
+			require.NoError(t, fs.MkdirAll(link, 0o755))
+			opts.Fs = withLinks(fs, link)
+
+			_, err := newChange(t, opts, changefile.Changefile{SemverLevel: changefile.SemverLevelMajor}, NewOptions{})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "1 files are symbolic links")
+			assert.NotErrorIs(t, err, errFollowedLink)
+
+			// nothing was written into either directory
+			for _, dir := range []string{HarkDir + "/changes", HarkDir + "/" + MigrationGuidesDir} {
+				entries, err := afero.ReadDir(fs, dir)
+				if err == nil {
+					assert.Empty(t, entries, dir)
+				}
+			}
+		})
+	}
 }

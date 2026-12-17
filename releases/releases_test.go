@@ -134,3 +134,26 @@ func TestIsSDK(t *testing.T) {
 	// an empty metadata block is no SDK, even with a channel
 	assert.False(t, (&File{Metadata: Metadata{Channel: ChannelGA}}).IsSDK())
 }
+
+func TestLatest(t *testing.T) {
+	vf := &File{
+		Releases: []Release{
+			// newest by date, but a backport
+			{Version: "2.9.1", ReleasedOn: "2024-09-01"},
+			{Version: "3.0.0-beta.2", ReleasedOn: "2024-08-01"},
+			{Version: "3.1.0", ReleasedOn: "2024-07-01"},
+			{Version: "2.9.0", ReleasedOn: "2024-06-01"},
+		},
+	}
+
+	latest := vf.Latest(ChannelGA)
+	require.NotNil(t, latest)
+	assert.Equal(t, "3.1.0", latest.Version)
+
+	beta := vf.Latest(ChannelBeta)
+	require.NotNil(t, beta)
+	assert.Equal(t, "3.0.0-beta.2", beta.Version)
+
+	assert.Nil(t, vf.Latest(ChannelPrivatePreview))
+	assert.Nil(t, (&File{}).Latest(ChannelGA))
+}
