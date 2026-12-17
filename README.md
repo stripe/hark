@@ -19,13 +19,18 @@ Each user-facing PR needs a corresponding `.change.md` file. Create one by runni
 
 ### Inspecting changefile semver levels
 
-Automation can inspect explicitly selected changefiles with Hark's own front-matter parser:
+Use `hark changes --unreleased` or `hark changes --release 1.2.3` to list changefiles in the current Hark root. The result is a sorted JSON array of relative paths. A release recorded in `.hark/releases.json` with no changefiles returns `[]`; an unknown release returns an error.
+
+Pipe the list directly to `hark inspect`, or pass paths as arguments:
 
 ```sh
+hark changes --unreleased | hark inspect
 hark inspect .hark/changes/example.change.md
 ```
 
-The command writes a JSON array to stdout, in the same order as its path arguments. Each item has the schema `{"path":"<caller-supplied path>","semver_level":"major|minor|patch"}`. `semver_level` is effective rather than raw: a changefile that omits it is reported as `patch`.
+With no path arguments, `inspect` reads a JSON array of paths from stdin. An empty array returns `[]`.
+
+The command writes a JSON array to stdout in input order. Each item has the schema `{"path":"<caller-supplied path>","semver_level":"major|minor|patch"}`. `semver_level` is effective rather than raw: a changefile that omits it is reported as `patch`.
 
 The command does not scan the repository or validate other changefiles. If any requested path is missing, unreadable, or has invalid front matter, it writes a diagnostic to stderr, exits nonzero, and emits no JSON.
 
@@ -67,6 +72,15 @@ Other GitHub repositories identify themselves explicitly with an `owner/name` re
 Provide exactly one of `metadata.language` or `metadata.repository`. Only SDKs have a `channel` (`ga`, `beta`, or `private-preview`), which every release's version has to match; other repositories leave it off and can release any valid version.
 
 A released version with no changefiles, visible intro, or API pin notice still appears in the changelog with the message "No release notes were recorded for this version."
+
+#### Reproducible dates
+
+`hark release` uses today's date in `.hark/releases.json`, and `hark new` uses it in the changefile name. Pass `--date YYYY-MM-DD` to use a specific date instead.
+
+```sh
+hark new add-widgets --date 2025-01-01
+hark release 1.2.3 --date 2025-01-01
+```
 
 ## Writing a great changelog
 
