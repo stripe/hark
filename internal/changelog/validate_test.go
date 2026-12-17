@@ -784,7 +784,7 @@ func TestValidate_RejectsProseTheDocsChangelogRejects(t *testing.T) {
 func TestValidate_SuggestsFixWhenSomeProblemsAreFixable(t *testing.T) {
 	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
 		map[string]string{
-			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add the customer’s widgets\"\n---\n\nSee [here](/widgets) for “details”.\n",
+			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add the customer’s widgets\"\n---\n\nSee ![the diagram](/d.png) for “details”.\n",
 		})
 
 	out, err := runValidate(t, fs)
@@ -795,7 +795,7 @@ func TestValidate_SuggestsFixWhenSomeProblemsAreFixable(t *testing.T) {
 func TestValidate_DoesNotSuggestFixWithoutFixableProblems(t *testing.T) {
 	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
 		map[string]string{
-			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add widgets\"\n---\n\nSee [here](/widgets).\n",
+			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add widgets\"\n---\n\nSee ![the diagram](/d.png).\n",
 		})
 
 	out, err := runValidate(t, fs)
@@ -834,4 +834,38 @@ func TestValidate_FixLeavesCleanFilesAlone(t *testing.T) {
 	got, err := afero.ReadFile(fs, changesFixtureDir+"/2026-01-14_xavdid_add-widgets.change.md")
 	require.NoError(t, err)
 	assert.Equal(t, goodChangefile, string(got))
+}
+
+// --fix edits the source rather than reserializing it, so content hark doesn't read survives.
+func TestValidate_FixKeepsCommentsAndUnknownKeys(t *testing.T) {
+	const name = "2026-01-14_xavdid_add-widgets.change.md"
+	const source = "---\n# keep this note\ntitle: Add the customer’s widgets\nowner: sdk-team\n---\n\n\nIt’s fast.   \n\n"
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{name: source})
+
+	var out bytes.Buffer
+	require.NoError(t, Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true}), out.String())
+
+	got, err := afero.ReadFile(fs, changesFixtureDir+"/"+name)
+	require.NoError(t, err)
+	assert.Equal(t, "---\n# keep this note\ntitle: Add the customer's widgets\nowner: sdk-team\n---\n\n\nIt's fast.   \n\n", string(got))
+}
+
+// Inside a quoted YAML value, a straight quote can end the string early, so --fix leaves the
+// file for a person to fix rather than breaking it.
+func TestValidate_FixRefusesQuotesThatWouldBreakTheYAML(t *testing.T) {
+	const name = "2026-01-14_xavdid_add-widgets.change.md"
+	const source = "---\ntitle: 'Add the customer’s widgets'\n---\n"
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{name: source})
+
+	var out bytes.Buffer
+	err := Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true})
+	require.Error(t, err)
+	assert.Contains(t, out.String(), "couldn't fix .hark/changes/"+name+", since straightening its quotes would change more than the quotes")
+	assert.Contains(t, out.String(), "title line 1: replace the curly quote ’ with a straight one (')")
+
+	got, readErr := afero.ReadFile(fs, changesFixtureDir+"/"+name)
+	require.NoError(t, readErr)
+	assert.Equal(t, source, string(got))
 }

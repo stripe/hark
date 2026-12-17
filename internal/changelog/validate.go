@@ -40,7 +40,7 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
 //   - docs style: titles, sections, and bodies pass the Vale rules the Stripe docs changelog
-//     enforces (straight quotes, no generic link text)
+//     enforces (straight quotes, no generic link text, no images)
 //   - docs slugs: changefiles released against the same pinned API version have distinct slugs,
 //     so their Stripe docs changelog URLs don't collide
 //   - intros: the name is one a release could match, so the file won't be silently ignored
@@ -139,13 +139,21 @@ func validate(ctx context.Context, opts Options, validateOpts ValidateOptions) (
 // Files that didn't parse are left for validation to report.
 func fixChangefiles(opts Options, changefiles []changefile.ReadResult) error {
 	for _, r := range changefiles {
-		if r.Err != nil || !fixDocsStyle(r.Changefile) {
+		if r.Err != nil {
 			continue
 		}
-		if err := r.Changefile.WriteFile(opts.Fs, r.Path); err != nil {
+		if preview := *r.Changefile; !fixDocsStyle(&preview) {
+			continue
+		}
+		fixed, err := fixDocsStyleFile(opts.Fs, r.Path, r.Changefile)
+		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(opts.Out, "fixed %s\n", r.Path); err != nil {
+		message := "fixed %s\n"
+		if !fixed {
+			message = "couldn't fix %s, since straightening its quotes would change more than the quotes (like a curly quote inside a quoted YAML value); replace them by hand\n"
+		}
+		if _, err := fmt.Fprintf(opts.Out, message, r.Path); err != nil {
 			return err
 		}
 	}

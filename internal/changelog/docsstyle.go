@@ -1,24 +1,32 @@
 package changelog
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/spf13/afero"
 
 	"github.com/stripe/hark/changefile"
 )
 
 // A copy of the lint rules that could cause a changefile to fail to import.
 // Duplicates these upstream rules:
-// 1. no curly quotes (‘ ’ “ ”). Fixable with --fix.
-// 2. link text isn't exactly "here", "click here", "this page", or "this link", ignoring case and emphasis.
+// 1. no curly quotes (‘ ’ “ ”), which Vale rejects. Fixable with --fix.
+// 2. link text isn't exactly "here", "click here", "this page", or "this link", ignoring case and
+//    emphasis, which Vale rejects.
+// 3. no Markdown images, which the docs translation extractor can't handle.
 
 var (
 	curlyQuoteRegex = regexp.MustCompile(`[‘’“”]`)
-	// link text, for both inline (`[text](url)`) and reference (`[text][ref]`) links
-	linkTextRegex = regexp.MustCompile(`\[([^\]]+)\][(\[]`)
+	// link text, for both inline (`[text](url)`) and reference (`[text][ref]`) links. The
+	// leading character keeps images (`![alt](url)`) and escaped brackets (`\[text]`) out.
+	linkTextRegex = regexp.MustCompile(`(?:^|[^!\\])\[([^\]]+)\][(\[]`)
 	emphasisRegex = regexp.MustCompile(`[*_]+`)
+	// inline (`![alt](url)`) and reference (`![alt][ref]`) images
+	imageRegex = regexp.MustCompile(`!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])`)
 )
 
 var genericLinkText = []string{"click here", "here", "this page", "this link"}
@@ -69,6 +77,39 @@ func fixDocsStyle(cf *changefile.Changefile) (changed bool) {
 	return changed
 }
 
+// fixDocsStyleFile straightens the curly quotes in a changefile's source, keeping everything
+// else as written (unlike [changefile.Changefile.WriteFile], which drops YAML comments and
+// unknown keys). It refuses, returning false, when the edit would change anything but the
+// quotes, such as a curly quote inside a quoted YAML value. On success, it updates cf to match.
+func fixDocsStyleFile(fs afero.Fs, path string, cf *changefile.Changefile) (bool, error) {
+	source, err := afero.ReadFile(fs, path)
+	if err != nil {
+		return false, err
+	}
+	fixedSource := []byte(straightQuotes.Replace(string(source)))
+	if bytes.Equal(fixedSource, source) {
+		return false, nil
+	}
+
+	want := *cf
+	fixDocsStyle(&want)
+	got, err := changefile.Parse(fixedSource)
+	if err != nil {
+		return false, nil
+	}
+	wantBytes, wantErr := want.Serialize()
+	gotBytes, gotErr := got.Serialize()
+	if wantErr != nil || gotErr != nil || !bytes.Equal(wantBytes, gotBytes) {
+		return false, nil
+	}
+
+	if err := afero.WriteFile(fs, path, fixedSource, 0644); err != nil {
+		return false, fmt.Errorf("writing %s: %w", path, err)
+	}
+	*cf = want
+	return true, nil
+}
+
 // docsStyleProblems describes everything docs CI would reject in one line.
 func docsStyleProblems(line string) []error {
 	var problems []error
@@ -83,6 +124,9 @@ func docsStyleProblems(line string) []error {
 				problems = append(problems, fmt.Errorf("link text %q is too generic; describe where the link goes", text))
 			}
 		}
+	}
+	for _, m := range imageRegex.FindAllString(line, -1) {
+		problems = append(problems, fmt.Errorf("remove the image %s, since the docs changelog can't render images", m))
 	}
 	return problems
 }
