@@ -1,22 +1,53 @@
 name: "Setup hark"
-description: "Download the hark binary and add it to PATH"
+description: "Download the hark binary (or build it from source) and add it to PATH"
 
 inputs:
   version:
-    description: "Release tag to install, or 'latest'"
+    description: "Release tag to install, or 'latest'. Ignored when building from source"
     required: false
     default: "latest"
+  from-source:
+    description: "When exactly 'true', build hark from the commit this action came from instead of downloading a release. The caller has to set up Go first"
+    default: 'false'
 
 outputs:
   version:
-    description: "The release that was installed, with 'latest' resolved to a tag"
-    value: ${{ steps.install.outputs.version }}
+    description: "The release that was installed, with 'latest' resolved to a tag, or 'source' when built from source"
+    value: ${{ steps.install.outputs.version || steps.build.outputs.version }}
 
 runs:
   using: "composite"
   steps:
+    # For hark's own pull requests, so `hark validate` runs the code under review.
+    # This action lives at `actions/setup-hark`, so the module root is two levels up.
+    - name: Build hark
+      id: build
+      if: inputs.from-source == 'true'
+      shell: bash
+      # see the install step for why the github-env ignore is fine
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+
+        if ! command -v go >/dev/null; then
+          echo "::error::building hark from source needs Go on PATH; add actions/setup-go before this step"
+          exit 1
+        fi
+
+        DEST="${RUNNER_TEMP}/hark"
+        mkdir -p "$DEST"
+
+        go build -C "${GITHUB_ACTION_PATH}/../.." -trimpath \
+          -ldflags "-X main.version=source" -o "${DEST}/hark" .
+
+        echo "$DEST" >>"$GITHUB_PATH"
+        echo "version=source" >>"$GITHUB_OUTPUT"
+
+        echo "built hark from source into ${DEST}"
+        "${DEST}/hark" --version
+
     - name: Install hark
       id: install
+      if: inputs.from-source != 'true'
       shell: bash
       # Downloading the release archive rather than `go install`ing because most SDKs don't have the Go toolchain set up
       #
