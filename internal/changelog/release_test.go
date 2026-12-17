@@ -795,3 +795,35 @@ func TestRelease_RepositoryReleasesAnyChannel(t *testing.T) {
 		})
 	}
 }
+
+// Validation can only warn about this, since it doesn't know the next release's API version.
+// The release does, so it refuses before writing anything.
+func TestRelease_RefusesSlugsThatCollideWithTheInheritedAPIVersion(t *testing.T) {
+	const releasesJSON = `{"releases":[{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}]}`
+	const pending = "---\ntitle: \"Add more widgets\"\n---\n"
+	fs, opts := releaseFixture(t, releasesJSON, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-09-05_anniel_add-widgets.change.md": pending,
+	})
+	before := releasedVersions(t, fs)
+
+	err := cutRelease(context.Background(), opts, releases.Release{Version: "1.1.0"}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `not releasing 1.1.0: .hark/changes/2026-09-05_anniel_add-widgets.change.md: slug "add-widgets" is also used by 2026-08-20_xavdid_add-widgets.change.md, and both are released against API version 2026-08-26.dahlia`)
+
+	assert.Equal(t, before, releasedVersions(t, fs))
+	got, readErr := afero.ReadFile(fs, changesFixtureDir+"/2026-09-05_anniel_add-widgets.change.md")
+	require.NoError(t, readErr)
+	assert.Equal(t, pending, string(got))
+}
+
+func TestRelease_AllowsARepeatedSlugUnderANewAPIVersion(t *testing.T) {
+	fs, opts := releaseFixture(t, `{"releases":[{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}]}`,
+		map[string]string{
+			"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+			"2026-09-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+		})
+
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "2.0.0", PinnedAPIVersion: "2026-09-30.endive"}, nil))
+	assert.Equal(t, "2026-09-30.endive", releasedVersions(t, fs).Find("2.0.0").PinnedAPIVersion)
+}

@@ -20,8 +20,9 @@ import (
 
 // fileReport is everything wrong with one changefile.
 type fileReport struct {
-	Path   string
-	Errors []error
+	Path     string
+	Errors   []error
+	Warnings []error
 }
 
 const versionFormatHint = "expected major.minor.patch, optionally followed by an alpha or beta suffix"
@@ -116,21 +117,29 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *rele
 	return changefiles, releasesFile, err
 }
 
-// printReports writes every report that had an error, returning the number it wrote.
+// printReports writes every report that had an error or warning, returning the number that had
+// an error.
 func printReports(opts Options, reports []fileReport) (int, error) {
 	var found int
 
 	for _, r := range reports {
-		if len(r.Errors) == 0 {
+		if len(r.Errors) == 0 && len(r.Warnings) == 0 {
 			continue
 		}
-		found++
+		if len(r.Errors) > 0 {
+			found++
+		}
 
 		if _, err := fmt.Fprintf(opts.Out, "%s\n", r.Path); err != nil {
 			return 0, err
 		}
 		for _, e := range r.Errors {
 			if _, err := fmt.Fprintf(opts.Out, "  - %s\n", e); err != nil {
+				return 0, err
+			}
+		}
+		for _, w := range r.Warnings {
+			if _, err := fmt.Fprintf(opts.Out, "  - warning: %s\n", w); err != nil {
 				return 0, err
 			}
 		}
@@ -343,62 +352,132 @@ func validateChangefiles(results []changefile.ReadResult, releasesFile *releases
 	for i, r := range results {
 		reports[i] = validateChangefile(r, releasesFile)
 	}
-	for i, errs := range checkDocsSlugCollisions(results, releasesFile) {
-		reports[i].Errors = append(reports[i].Errors, errs...)
+	if releasesFile == nil {
+		return reports
+	}
+
+	// Unreleased changefiles all ship in the next release, so they'll share a pinned API version
+	for i, c := range slugCollisions(results, releasesFile, unreleasedPin) {
+		reports[i].Errors = append(reports[i].Errors, c.err(results))
+	}
+
+	// The next release usually keeps the latest pinned API version, but it might not, so a collision here is only a warning
+	if len(releasesFile.Releases) > 0 {
+		latest := releasesFile.Releases[0].PinnedAPIVersion
+		for i, c := range pendingCollisions(results, releasesFile, latest) {
+			reports[i].Warnings = append(reports[i].Warnings, fmt.Errorf(
+				"slug %q is also used by %s, which were released against API version %s; if the next release keeps that API version, give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+				c.slug, names(results, c.others), latest))
+		}
 	}
 	return reports
 }
 
-// reports changefiles whose slugs would give two hosted changelog entries the same URL
-// Docs builds an entry's URL from its release's pinned API version and the changefile's slug.
-// Same-day GA and preview API versions also share a URL, but their changefiles live on different branches, so only the docs importer can catch those.
-func checkDocsSlugCollisions(results []changefile.ReadResult, releasesFile *releases.File) map[int][]error {
-	if releasesFile == nil {
-		return nil
-	}
+// unreleasedPin is the "pinned API version" that [slugCollisions] uses for unreleased changefiles
+const unreleasedPin = "unreleased"
 
-	type docsKey struct{ apiVersion, slug string }
+// slugCollision is a changefile whose docs changelog URL another changefile would also get.
+type slugCollision struct {
+	slug   string
+	pin    string
+	others []int // indexes into the results, in order
+}
+
+func (c slugCollision) err(results []changefile.ReadResult) error {
+	if c.pin == unreleasedPin {
+		return fmt.Errorf(
+			"slug %q is also used by %s, and they're all unreleased, so they'll ship against the same API version; give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+			c.slug, names(results, c.others))
+	}
+	return fmt.Errorf(
+		"slug %q is also used by %s, and both are released against API version %s; give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+		c.slug, names(results, c.others), c.pin)
+}
+
+// slugCollisions finds changefiles whose slugs would give two hosted changelog entries the same
+// URL, keyed by index in results. Docs builds an entry's URL from its release's pinned API version
+// and the changefile's slug. Unreleased changefiles are treated as released against pendingPin.
+//
+// Same-day GA and preview API versions also share a URL, but their changefiles live on different
+// branches, so only the docs importer can catch those.
+func slugCollisions(results []changefile.ReadResult, releasesFile *releases.File, pendingPin string) map[int]slugCollision {
+	type docsKey struct{ pin, slug string }
 	groups := map[docsKey][]int{}
-	var keys []docsKey
 	for i, r := range results {
 		// docs skips API changes, since the API changelog already covers them
-		if r.Err != nil || r.Changefile.ReleasedInVersion == "" || r.Changefile.IsStripeAPIChange {
+		if r.Err != nil || r.Changefile.IsStripeAPIChange {
 			continue
 		}
-		release := releasesFile.Find(r.Changefile.ReleasedInVersion)
-		if release == nil || release.PinnedAPIVersion == "" {
+		pin := pendingPin
+		if v := r.Changefile.ReleasedInVersion; v != "" {
+			release := releasesFile.Find(v)
+			if release == nil {
+				continue
+			}
+			pin = release.PinnedAPIVersion
+		}
+		// docs skips changefiles without a pinned API version
+		if pin == "" {
 			continue
 		}
 		parts := strings.SplitN(strings.TrimSuffix(filepath.Base(r.Path), changefile.Extension), changefile.NameSep, 3)
 		if len(parts) < 3 {
 			continue
 		}
-		key := docsKey{apiVersion: release.PinnedAPIVersion, slug: strings.ToLower(parts[2])}
-		if _, seen := groups[key]; !seen {
-			keys = append(keys, key)
-		}
+		key := docsKey{pin: pin, slug: strings.ToLower(parts[2])}
 		groups[key] = append(groups[key], i)
 	}
 
-	collisions := map[int][]error{}
-	for _, key := range keys {
-		group := groups[key]
+	collisions := map[int]slugCollision{}
+	for key, group := range groups {
 		if len(group) < 2 {
 			continue
 		}
 		for _, i := range group {
-			var others []string
+			c := slugCollision{slug: key.slug, pin: key.pin}
 			for _, j := range group {
 				if j != i {
-					others = append(others, filepath.Base(results[j].Path))
+					c.others = append(c.others, j)
 				}
 			}
-			collisions[i] = append(collisions[i], fmt.Errorf(
-				"slug %q is also used by %s, and both are released against API version %s; give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
-				key.slug, strings.Join(others, ", "), key.apiVersion))
+			collisions[i] = c
 		}
 	}
 	return collisions
+}
+
+// pendingCollisions is the part of [slugCollisions] where an unreleased changefile, released
+// against pin, would collide with released ones. Its others are only the released changefiles.
+func pendingCollisions(results []changefile.ReadResult, releasesFile *releases.File, pin string) map[int]slugCollision {
+	pending := map[int]slugCollision{}
+	if pin == "" {
+		return pending
+	}
+	for i, c := range slugCollisions(results, releasesFile, pin) {
+		if results[i].Changefile.ReleasedInVersion != "" {
+			continue
+		}
+		var released []int
+		for _, j := range c.others {
+			if results[j].Changefile.ReleasedInVersion != "" {
+				released = append(released, j)
+			}
+		}
+		if len(released) > 0 {
+			c.others = released
+			pending[i] = c
+		}
+	}
+	return pending
+}
+
+// names lists the changefiles at indexes, by filename.
+func names(results []changefile.ReadResult, indexes []int) string {
+	names := make([]string, len(indexes))
+	for n, i := range indexes {
+		names[n] = filepath.Base(results[i].Path)
+	}
+	return strings.Join(names, ", ")
 }
 
 // validateChangefile collects everything wrong with one changefile. If a file can't be parsed, that's the only error reported (since we can't determine anything else)

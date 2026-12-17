@@ -703,6 +703,7 @@ func TestValidate_AllowsRepeatedSlugsDocsWontCollide(t *testing.T) {
 
 	out, err := runValidate(t, fs)
 	require.NoError(t, err, out)
+	assert.NotContains(t, out, "warning")
 }
 
 // Same-day GA and preview API versions share a docs URL, but their changefiles live on
@@ -719,4 +720,50 @@ func TestValidate_AllowsRepeatedSlugsAcrossSameDayAPIVersions(t *testing.T) {
 
 	out, err := runValidate(t, fs)
 	require.NoError(t, err, out)
+}
+
+// Every unreleased changefile ships in the next release, so they'll share whatever API version
+// it pins.
+func TestValidate_RejectsUnreleasedSlugsThatCollide(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-08-27"}]}`,
+		map[string]string{
+			"2026-09-01_xavdid_add-widgets.change.md": "---\ntitle: \"Add widgets\"\n---\n",
+			"2026-09-02_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-02_anniel_add-widgets.change.md, and they're all unreleased`)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-01_xavdid_add-widgets.change.md, and they're all unreleased`)
+}
+
+// The next release's API version isn't known until it's cut, but it usually keeps the latest
+// one, so a collision with a changefile released against it is likely.
+func TestValidate_WarnsWhenAnUnreleasedSlugMatchesTheLatestAPIVersion(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-09-02","pinned_api_version":"2026-08-26.dahlia"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-09-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "2026-09-05_anniel_add-widgets.change.md\n  - warning: slug \"add-widgets\" is also used by 2026-08-20_xavdid_add-widgets.change.md, which were released against API version 2026-08-26.dahlia")
+	assert.Contains(t, out, "validated 2 changefiles")
+}
+
+func TestValidate_DoesNotWarnAboutOlderAPIVersions(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-10-01","pinned_api_version":"2026-09-30.endive"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-10-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "warning")
 }

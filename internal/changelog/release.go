@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/spf13/afero"
 
@@ -56,6 +58,17 @@ func cutRelease(ctx context.Context, opts Options, release releases.Release, loc
 		return err
 	}
 	inherit(entry, releaseFile)
+
+	// validate couldn't know the API version pending changefiles will ship against, so it only
+	// warned about collisions with released ones. Now that it's known, they're errors.
+	var collisions []error
+	for i, c := range pendingCollisions(validChangefiles, releaseFile, entry.PinnedAPIVersion) {
+		collisions = append(collisions, fmt.Errorf("%s: %w", validChangefiles[i].Path, c.err(validChangefiles)))
+	}
+	if len(collisions) > 0 {
+		slices.SortFunc(collisions, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+		return fmt.Errorf("not releasing %s: %w", release.Version, errors.Join(collisions...))
+	}
 
 	// filter all the valid changefiles to find the pending ones
 	var pending []*changefile.Changefile
