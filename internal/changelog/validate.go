@@ -39,18 +39,27 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 //   - changefiles: the shape of the filename, that the frontmatter parses, that the fields are
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
+//   - docs style: titles, sections, and bodies pass the Vale rules the Stripe docs changelog
+//     enforces (straight quotes, no generic link text)
 //   - docs slugs: changefiles released against the same pinned API version have distinct slugs,
 //     so their Stripe docs changelog URLs don't collide
 //   - intros: the name is one a release could match, so the file won't be silently ignored
 //   - the releases file: its metadata, that every release is a valid version and date in the file's channel, and that the entries are unique and in order
-func Validate(ctx context.Context, opts Options) error {
-	_, _, err := validate(ctx, opts)
+func Validate(ctx context.Context, opts Options, validateOpts ValidateOptions) error {
+	_, _, err := validate(ctx, opts, validateOpts)
 	return err
+}
+
+// Options for validating
+type ValidateOptions struct {
+	// rewrite changefiles to repair the problems that have a single right answer (see
+	// [fixableError]) before checking them
+	Fix bool
 }
 
 // validate powers the public [Validate] and returns all of the validated changefiles, along
 // with the releases file it checked them against
-func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *releases.File, error) {
+func validate(ctx context.Context, opts Options, validateOpts ValidateOptions) ([]changefile.ReadResult, *releases.File, error) {
 	opts = opts.withDefaults()
 
 	// Links are checked before anything else, and alone, because every later check reads
@@ -73,6 +82,12 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *rele
 	releasesFile, err := releases.ReadFile(opts.Fs, opts.releasesPath())
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if validateOpts.Fix {
+		if err := fixChangefiles(opts, changefiles); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	// generate reports
@@ -109,12 +124,52 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *rele
 		errs = append(errs, fmt.Errorf("%s has invalid metadata", releasesFile.SourcePath))
 	}
 	if len(errs) > 0 {
+		if err := suggestFix(opts, changefileReports, introReports, metadataReports); err != nil {
+			return nil, nil, err
+		}
 		return nil, nil, errors.Join(errs...)
 	}
 
 	// return successfully
 	_, err = fmt.Fprintf(opts.Out, "validated %d changefiles\n", len(changefiles))
 	return changefiles, releasesFile, err
+}
+
+// rewrites every changefile that has fixable problems, in place, and says which it changed.
+// Files that didn't parse are left for validation to report.
+func fixChangefiles(opts Options, changefiles []changefile.ReadResult) error {
+	for _, r := range changefiles {
+		if r.Err != nil || !fixDocsStyle(r.Changefile) {
+			continue
+		}
+		if err := r.Changefile.WriteFile(opts.Fs, r.Path); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(opts.Out, "fixed %s\n", r.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// points at `hark validate --fix` when it would repair some of the reported problems.
+func suggestFix(opts Options, reportGroups ...[]fileReport) error {
+	var total, fixable int
+	for _, reports := range reportGroups {
+		for _, r := range reports {
+			total += len(r.Errors)
+			for _, e := range r.Errors {
+				if isFixable(e) {
+					fixable++
+				}
+			}
+		}
+	}
+	if fixable == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(opts.Out, "running `hark validate --fix` would fix %d/%d of these problems\n", fixable, total)
+	return err
 }
 
 // printReports writes every report that had an error or warning, returning the number that had
@@ -506,6 +561,7 @@ func validateChangefile(result changefile.ReadResult, releasesFile *releases.Fil
 	}
 
 	errs = append(errs, checkLinks(cf, releasesFile)...)
+	errs = append(errs, checkDocsStyle(cf)...)
 
 	return fileReport{Path: result.Path, Errors: errs}
 }

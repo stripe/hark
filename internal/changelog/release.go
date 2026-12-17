@@ -42,7 +42,7 @@ func cutRelease(ctx context.Context, opts Options, release releases.Release, loc
 	}
 
 	// Validate everything before reading or writing anything else
-	validChangefiles, releaseFile, err := validate(ctx, opts)
+	validChangefiles, releaseFile, err := validate(ctx, opts, ValidateOptions{})
 	if err != nil {
 		return fmt.Errorf("not releasing %s: %w", release.Version, err)
 	}
