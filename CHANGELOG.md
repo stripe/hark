@@ -10,6 +10,9 @@ Instead, edit a corresponding `.change.md` file and run `hark build`.
 * [#26](https://github.com/stripe/hark/pull/26) validate that changefiles don't contain smart punctuation or generic link text <!-- .hark/changes/2026-12-16_xavdid_reject-smart-punctuation.change.md -->
 * [#24](https://github.com/stripe/hark/pull/24) validate that slugs are unique within a pinned API version <!-- .hark/changes/2026-12-16_xavdid_unique-slugs.change.md -->
 
+### CLI
+* [#26](https://github.com/stripe/hark/pull/26) Add `--fix` to `hark validate` <!-- .hark/changes/2026-12-17_xavdid_fix-flag.change.md -->
+
 ## <a id="1-4-0"></a>1.4.0 - 2026-12-16
 
 ### CLI
