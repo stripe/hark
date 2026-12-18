@@ -438,7 +438,7 @@ func TestRelease_WithNoPendingChanges(t *testing.T) {
 
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(changelog), "## <a id=\"1-1-0\"></a>1.1.0 - 2026-09-09\n\n## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n")
+	assert.Contains(t, string(changelog), "## <a id=\"1-1-0\"></a>1.1.0 - 2026-09-09\nNo release notes were recorded for this version.\n\n## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\n")
 }
 
 // An intro written ahead of the release is picked up by version, with nothing
@@ -480,7 +480,7 @@ func TestRelease_DoesNotBorrowAnotherReleasesIntro(t *testing.T) {
 
 	changelog, err := afero.ReadFile(fs, changelogPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(changelog), "## <a id=\"1-1-0\"></a>1.1.0 - 2026-09-09\n\n## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nBelongs to 1.0.0.\n")
+	assert.Contains(t, string(changelog), "## <a id=\"1-1-0\"></a>1.1.0 - 2026-09-09\nNo release notes were recorded for this version.\n\n## <a id=\"1-0-0\"></a>1.0.0 - 2026-01-15\nBelongs to 1.0.0.\n")
 }
 
 func TestRelease_ReportsWhatItDid(t *testing.T) {

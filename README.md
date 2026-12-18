@@ -73,6 +73,8 @@ Other GitHub repositories identify themselves explicitly with an `owner/name` re
 
 Provide exactly one of `metadata.language` or `metadata.repository`. Only SDKs have a `channel` (`ga`, `beta`, or `private-preview`), which every release's version has to match; other repositories leave it off and can release any valid version.
 
+A released version with no changefiles, visible intro, or API pin notice still appears in the changelog with the message "No release notes were recorded for this version."
+
 #### Reproducible dates
 
 `hark release` uses today's date in `.hark/releases.json`, and `hark new` uses it in the changefile name. Pass `--date YYYY-MM-DD` to use a specific date instead.
