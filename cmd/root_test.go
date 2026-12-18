@@ -286,7 +286,12 @@ func TestRelease(t *testing.T) {
 		"--pinned-api-version", "2024-01-01", "--minimum-runtime-version", "3.10")
 	require.NoError(t, err)
 	assert.Contains(t, out, "released 1.1.0")
-	assert.NotContains(t, out, "pull request")
+
+	// The command looks PRs up in the real git history, which a changefile that only exists
+	// in memory isn't part of, so this one can't pick up a PR from whatever repo runs the tests.
+	pending, err := afero.ReadFile(fs, ".hark/changes/2024-02-01_xavdid_pending.change.md")
+	require.NoError(t, err)
+	assert.NotContains(t, string(pending), "pr_url")
 
 	versions, err := afero.ReadFile(fs, ".hark/releases.json")
 	require.NoError(t, err)

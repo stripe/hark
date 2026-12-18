@@ -107,7 +107,8 @@ func cutRelease(ctx context.Context, opts Options, release releases.Release, loc
 }
 
 // fillPRUrls sets the pr_url of each pending changefile that lacks one to the pull request that
-// added it. It's best-effort: the field is optional, so a changefile with no PR to find is left alone.
+// added it. It's best-effort: the field is optional, so a changefile with no PR to find is left
+// without one, with a warning in case it should have had one.
 func fillPRUrls(ctx context.Context, opts Options, finder prLocator, repo string, pending []*changefile.Changefile) error {
 	// without a repo, there's nowhere to look (and nothing validate would accept)
 	if repo == "" {
@@ -121,6 +122,9 @@ func fillPRUrls(ctx context.Context, opts Options, finder prLocator, repo string
 
 		found := finder.SourcePR(ctx, repo, c.SourcePath)
 		if found == "" {
+			if _, err := fmt.Fprintf(opts.Out, "warning: couldn't find the pull request that added %s; it has no pr_url, so add one by hand if it should link to a PR\n", c.SourcePath); err != nil {
+				return err
+			}
 			continue
 		}
 

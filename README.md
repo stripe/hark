@@ -45,7 +45,7 @@ hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")
 
 `hark release VERSION` adds a new entry to `releases.json` and populates information (e.g. pinned api version).
 
-A pending changefile without a `pr_url` gets one during the release, so you don't have to come back and add the link after opening your PR. hark finds the commit that added the changefile and reads the PR number from the `(#123)` GitHub puts at the end of a squash-merge commit's subject. A changefile that wasn't added by a squash merge (e.g. a direct push) is left without a link.
+A pending changefile without a `pr_url` gets one during the release, so you don't have to come back and add the link after opening your PR. hark finds the commit that added the changefile and reads the PR number from the `(#123)` GitHub puts at the end of a squash-merge commit's subject. A changefile that wasn't added by a squash merge (e.g. a direct push) is left without a link, and the release prints a warning naming it so you can add one by hand.
 
 Official SDK repositories identify themselves with a recognized language:
 

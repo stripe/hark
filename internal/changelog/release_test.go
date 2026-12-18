@@ -48,7 +48,7 @@ func releasedVersions(t *testing.T, fs afero.Fs) *releases.File {
 
 const pendingChangefile = "---\ntitle: \"Add widgets\"\n---\n"
 
-// stubPRs answers IntroducingPR from a map of path to URL, recording what it was asked.
+// stubPRs answers SourcePR from a map of path to URL, recording what it was asked.
 type stubPRs struct {
 	urls  map[string]string
 	asked []string
@@ -91,18 +91,37 @@ func TestRelease_LeavesPRUrlsItDoesNotNeed(t *testing.T) {
 	assert.Empty(t, prs.asked)
 }
 
-// The field is optional, so a changefile with no PR to find is released without one, quietly.
-func TestRelease_NoPRFoundIsSilent(t *testing.T) {
+// The field is optional, so a changefile with no PR to find is released without one, but
+// the release says so in case it should have had one.
+func TestRelease_NoPRFoundWarns(t *testing.T) {
 	fs, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
 		"2026-09-08_xavdid_add-widgets.change.md": pendingChangefile,
 	})
+	path := changesFixtureDir + "/2026-09-08_xavdid_add-widgets.change.md"
 
 	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, &stubPRs{}))
 
-	cf := read(t, fs, changesFixtureDir+"/2026-09-08_xavdid_add-widgets.change.md")
+	cf := read(t, fs, path)
 	assert.Empty(t, cf.PRUrl)
 	assert.Equal(t, "1.0.0", cf.ReleasedInVersion)
-	assert.NotContains(t, opts.Out.(*bytes.Buffer).String(), "pr_url")
+	assert.Contains(t, opts.Out.(*bytes.Buffer).String(), "warning: couldn't find the pull request that added "+path+";")
+}
+
+// Only the changefiles that end up without a PR get a warning.
+func TestRelease_WarnsOnlyForMisses(t *testing.T) {
+	_, opts := releaseFixture(t, `{"releases":[]}`, map[string]string{
+		"2026-09-08_xavdid_found.change.md":  pendingChangefile,
+		"2026-09-08_xavdid_missed.change.md": pendingChangefile,
+		"2026-09-08_xavdid_linked.change.md": "---\ntitle: \"Linked\"\npr_url: \"https://github.com/stripe/stripe-go/pull/1\"\n---\n",
+	})
+	found := changesFixtureDir + "/2026-09-08_xavdid_found.change.md"
+	prs := &stubPRs{urls: map[string]string{found: "https://github.com/stripe/stripe-go/pull/42"}}
+
+	require.NoError(t, cutRelease(context.Background(), opts, releases.Release{Version: "1.0.0"}, prs))
+
+	out := opts.Out.(*bytes.Buffer).String()
+	assert.Equal(t, 1, strings.Count(out, "warning: couldn't find the pull request"))
+	assert.Contains(t, out, "added "+changesFixtureDir+"/2026-09-08_xavdid_missed.change.md;")
 }
 
 // A nil locator is how the rest of these tests opt out.
