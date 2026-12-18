@@ -13,7 +13,7 @@ import (
 func newReleaseCmd(g *globalFlags) *cobra.Command {
 	var release releases.Release
 
-	long := "Create a new release from pending changefiles.\n\nStamps every unreleased changefile with VERSION, records the release in the releases file, and rebuilds the changelog.\n\nPerforms no git operations, just changefile modifications. Is idempotent when run with the same arguments.\n\nThe pinned API version and minimum runtime version carry forward from the previous release unless supplied as flags. If an entry for VERSION already exists, it is used as-is. It's an error to pass a CLI flag that contradicts an existing value.\n\nTo put prose above a release's changes, write it to .hark/" + changelog.IntrosDir + "/" + changelog.IntroName("VERSION")
+	long := "Create a new release from pending changefiles.\n\nStamps every unreleased changefile with VERSION, records the release in the releases file, and rebuilds the changelog. It also attempts to add PR links to the changefiles being modified by reading git history, warning about any it can't find a PR for. Is idempotent when run with the same arguments.\n\nThe pinned API version and minimum runtime version carry forward from the previous release unless supplied as flags. If an entry for VERSION already exists, it is used as-is. It's an error to pass a CLI flag that contradicts an existing value.\n\nTo put prose above a release's changes, write it to .hark/" + changelog.IntrosDir + "/" + changelog.IntroName("VERSION")
 
 	cmd := &cobra.Command{
 		Use:   "release <VERSION>",
