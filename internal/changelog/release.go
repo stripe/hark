@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/spf13/afero"
 
@@ -19,7 +21,15 @@ import (
 //
 // An entry for the version may already exist. Values it records are kept, and anything passed
 // that contradicts one is an error.
+//
+// A pending changefile without a pr_url gets the pull request that added it, when one can be found.
 func Release(ctx context.Context, opts Options, release releases.Release) error {
+	return cutRelease(ctx, opts, release, gitLocator{})
+}
+
+// cutRelease is [Release] with the PR lookup swappable, so tests don't read this repo's git
+// history. A nil prs skips the lookup.
+func cutRelease(ctx context.Context, opts Options, release releases.Release, locator prLocator) error {
 	opts = opts.withDefaults()
 
 	if release.Version == "" {
@@ -32,7 +42,7 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	}
 
 	// Validate everything before reading or writing anything else
-	validChangefiles, releaseFile, err := validate(ctx, opts)
+	validChangefiles, releaseFile, err := validate(ctx, opts, ValidateOptions{})
 	if err != nil {
 		return fmt.Errorf("not releasing %s: %w", release.Version, err)
 	}
@@ -49,11 +59,33 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	}
 	inherit(entry, releaseFile)
 
+	// validate couldn't know the API version pending changefiles will ship against, so it only
+	// warned about collisions with released ones. Now that it's known, they're errors.
+	var collisions []error
+	pin := ""
+	// we only need to check collisions for SDKs
+	if releaseFile.IsSDK() {
+		pin = entry.PinnedAPIVersion
+	}
+	for i, c := range pendingCollisions(validChangefiles, releaseFile, pin) {
+		collisions = append(collisions, fmt.Errorf("%s: %w", validChangefiles[i].Path, c.err(validChangefiles)))
+	}
+	if len(collisions) > 0 {
+		slices.SortFunc(collisions, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+		return fmt.Errorf("not releasing %s: %w", release.Version, errors.Join(collisions...))
+	}
+
 	// filter all the valid changefiles to find the pending ones
 	var pending []*changefile.Changefile
 	for _, r := range validChangefiles {
 		if r.Changefile.ReleasedInVersion == "" {
 			pending = append(pending, r.Changefile)
+		}
+	}
+
+	if locator != nil {
+		if err := fillPRUrls(ctx, opts, locator, repository(releaseFile.Metadata), pending); err != nil {
+			return err
 		}
 	}
 
@@ -90,6 +122,36 @@ func Release(ctx context.Context, opts Options, release releases.Release) error 
 	}
 
 	return Build(ctx, opts)
+}
+
+// fillPRUrls sets the pr_url of each pending changefile that lacks one to the pull request that
+// added it. It's best-effort: the field is optional, so a changefile with no PR to find is left
+// without one, with a warning in case it should have had one.
+func fillPRUrls(ctx context.Context, opts Options, finder prLocator, repo string, pending []*changefile.Changefile) error {
+	// without a repo, there's nowhere to look (and nothing validate would accept)
+	if repo == "" {
+		return nil
+	}
+
+	for _, c := range pending {
+		if c.PRUrl != "" {
+			continue
+		}
+
+		found := finder.SourcePR(ctx, repo, c.SourcePath)
+		if found == "" {
+			if _, err := fmt.Fprintf(opts.Out, "warning: couldn't find the pull request that added %s; it has no pr_url, so add one by hand if it should link to a PR\n", c.SourcePath); err != nil {
+				return err
+			}
+			continue
+		}
+
+		c.PRUrl = found
+		if _, err := fmt.Fprintf(opts.Out, "set the pr_url of %s to %s\n", c.SourcePath, found); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const migrationGuideTemplate = `# Migration guide for v%d

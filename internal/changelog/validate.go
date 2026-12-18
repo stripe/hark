@@ -20,8 +20,9 @@ import (
 
 // fileReport is everything wrong with one changefile.
 type fileReport struct {
-	Path   string
-	Errors []error
+	Path     string
+	Errors   []error
+	Warnings []error
 }
 
 const versionFormatHint = "expected major.minor.patch, optionally followed by an alpha or beta suffix"
@@ -38,16 +39,27 @@ var repositoryRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 //   - changefiles: the shape of the filename, that the frontmatter parses, that the fields are
 //     well-formed, and that a pr_url or resolved issue points at this repo
 //   - `released_in_version`: it's a valid version and the releases file has a record for it
+//   - docs style: titles, sections, and bodies pass the Vale rules the Stripe docs changelog
+//     enforces (straight quotes, no generic link text, no images)
+//   - docs slugs: changefiles released against the same pinned API version have distinct slugs,
+//     so their Stripe docs changelog URLs don't collide
 //   - intros: the name is one a release could match, so the file won't be silently ignored
 //   - the releases file: its metadata, that every release is a valid version and date in the file's channel, and that the entries are unique and in order
-func Validate(ctx context.Context, opts Options) error {
-	_, _, err := validate(ctx, opts)
+func Validate(ctx context.Context, opts Options, validateOpts ValidateOptions) error {
+	_, _, err := validate(ctx, opts, validateOpts)
 	return err
+}
+
+// Options for validating
+type ValidateOptions struct {
+	// rewrite changefiles to repair the problems validation reports as fixable (see
+	// [fixableError]), then report what's left
+	Fix bool
 }
 
 // validate powers the public [Validate] and returns all of the validated changefiles, along
 // with the releases file it checked them against
-func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *releases.File, error) {
+func validate(ctx context.Context, opts Options, validateOpts ValidateOptions) ([]changefile.ReadResult, *releases.File, error) {
 	opts = opts.withDefaults()
 
 	// Links are checked before anything else, and alone, because every later check reads
@@ -74,6 +86,15 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *rele
 
 	// generate reports
 	changefileReports := validateChangefiles(changefiles, releasesFile)
+	if validateOpts.Fix {
+		fixedAny, err := fixChangefiles(opts, changefiles, changefileReports)
+		if err != nil {
+			return nil, nil, err
+		}
+		if fixedAny {
+			changefileReports = validateChangefiles(changefiles, releasesFile)
+		}
+	}
 	introReports, err := checkIntros(opts)
 	if err != nil {
 		return nil, nil, err
@@ -106,6 +127,12 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *rele
 		errs = append(errs, fmt.Errorf("%s has invalid metadata", releasesFile.SourcePath))
 	}
 	if len(errs) > 0 {
+		// with --fix, anything still fixable is something --fix couldn't do
+		if !validateOpts.Fix {
+			if err := suggestFix(opts, changefileReports, introReports, metadataReports); err != nil {
+				return nil, nil, err
+			}
+		}
 		return nil, nil, errors.Join(errs...)
 	}
 
@@ -114,21 +141,114 @@ func validate(ctx context.Context, opts Options) ([]changefile.ReadResult, *rele
 	return changefiles, releasesFile, err
 }
 
-// printReports writes every report that had an error, returning the number it wrote.
+// fixableError is a problem `hark validate --fix` repairs. fix rewrites a changefile's source
+// to repair it
+type fixableError struct {
+	error
+	fix func(source string) string
+}
+
+// fixFor returns the fix for err, if it's fixable.
+func fixFor(err error) (func(string) string, bool) {
+	if f, ok := errors.AsType[fixableError](err); ok {
+		return f.fix, true
+	}
+	return nil, false
+}
+
+func isFixable(err error) bool {
+	_, ok := fixFor(err)
+	return ok
+}
+
+// fixChangefiles applies the fixes for every fixable problem in reports (which line up with
+// changefiles) to the changefiles' sources, rewriting each one in place and updating its entry in
+// changefiles. A changefile whose fixed source no longer parses, like a curly quote straightened
+// inside a quoted YAML value, is left alone. It reports whether it rewrote anything.
+func fixChangefiles(opts Options, changefiles []changefile.ReadResult, reports []fileReport) (fixedAny bool, err error) {
+	for i, report := range reports {
+		var fixes []func(string) string
+		for _, err := range report.Errors {
+			if fix, ok := fixFor(err); ok {
+				fixes = append(fixes, fix)
+			}
+		}
+		if len(fixes) == 0 {
+			continue
+		}
+
+		path := changefiles[i].Path
+		source, err := afero.ReadFile(opts.Fs, path)
+		if err != nil {
+			return false, err
+		}
+		fixed := string(source)
+		for _, fix := range fixes {
+			fixed = fix(fixed)
+		}
+
+		cf, parseErr := changefile.Parse([]byte(fixed))
+		message := "fixed %s\n"
+		if parseErr != nil {
+			message = "couldn't fix %s; fix it by hand\n"
+		} else {
+			if err := afero.WriteFile(opts.Fs, path, []byte(fixed), 0644); err != nil {
+				return false, fmt.Errorf("writing %s: %w", path, err)
+			}
+			cf.SourcePath = changefiles[i].Changefile.SourcePath
+			changefiles[i].Changefile = cf
+			fixedAny = true
+		}
+		if _, err := fmt.Fprintf(opts.Out, message, path); err != nil {
+			return false, err
+		}
+	}
+	return fixedAny, nil
+}
+
+// points at `hark validate --fix` when it would repair some of the reported problems.
+func suggestFix(opts Options, reportGroups ...[]fileReport) error {
+	var total, fixable int
+	for _, reports := range reportGroups {
+		for _, r := range reports {
+			total += len(r.Errors)
+			for _, e := range r.Errors {
+				if isFixable(e) {
+					fixable++
+				}
+			}
+		}
+	}
+	if fixable == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(opts.Out, "running `hark validate --fix` would fix %d/%d of these problems\n", fixable, total)
+	return err
+}
+
+// printReports writes every report that had an error or warning, returning the number that had
+// an error.
 func printReports(opts Options, reports []fileReport) (int, error) {
 	var found int
 
 	for _, r := range reports {
-		if len(r.Errors) == 0 {
+		if len(r.Errors) == 0 && len(r.Warnings) == 0 {
 			continue
 		}
-		found++
+		if len(r.Errors) > 0 {
+			found++
+		}
 
-		if _, err := fmt.Fprintf(opts.Out, "%s\n", r.Path); err != nil {
+		if _, err := fmt.Fprintf(opts.Out, "\n%s\n", r.Path); err != nil {
 			return 0, err
 		}
 		for _, e := range r.Errors {
 			if _, err := fmt.Fprintf(opts.Out, "  - %s\n", e); err != nil {
+				return 0, err
+			}
+		}
+		for _, w := range r.Warnings {
+			if _, err := fmt.Fprintf(opts.Out, "  - warning: %s\n", w); err != nil {
 				return 0, err
 			}
 		}
@@ -341,7 +461,133 @@ func validateChangefiles(results []changefile.ReadResult, releasesFile *releases
 	for i, r := range results {
 		reports[i] = validateChangefile(r, releasesFile)
 	}
+	// only SDK changefiles are imported into docs, so they're the only ones that need collision checks
+	if releasesFile == nil || !releasesFile.IsSDK() {
+		return reports
+	}
+
+	// Unreleased changefiles all ship in the next release, so they'll share a pinned API version
+	for i, c := range slugCollisions(results, releasesFile, unreleasedPin) {
+		reports[i].Errors = append(reports[i].Errors, c.err(results))
+	}
+
+	// The next release usually keeps the latest pinned API version, but it might not, so a collision here is only a warning
+	if len(releasesFile.Releases) > 0 {
+		latest := releasesFile.Releases[0].PinnedAPIVersion
+		for i, c := range pendingCollisions(results, releasesFile, latest) {
+			reports[i].Warnings = append(reports[i].Warnings, fmt.Errorf(
+				"slug %q is also used by %s, which were released against API version %s; if the next release keeps that API version, give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+				c.slug, names(results, c.others), latest))
+		}
+	}
 	return reports
+}
+
+// unreleasedPin is the "pinned API version" that [slugCollisions] uses for unreleased changefiles
+const unreleasedPin = "unreleased"
+
+// slugCollision is a changefile whose docs changelog URL another changefile would also get.
+type slugCollision struct {
+	slug   string
+	pin    string
+	others []int // indexes into the results, in order
+}
+
+func (c slugCollision) err(results []changefile.ReadResult) error {
+	if c.pin == unreleasedPin {
+		return fmt.Errorf(
+			"slug %q is also used by %s, and they're all unreleased, so they'll ship against the same API version; give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+			c.slug, names(results, c.others))
+	}
+	return fmt.Errorf(
+		"slug %q is also used by %s, and both are released against API version %s; give them distinct slugs, since the docs changelog builds its URLs from the slug and API version",
+		c.slug, names(results, c.others), c.pin)
+}
+
+// slugCollisions finds changefiles whose slugs would give two hosted changelog entries the same
+// URL, keyed by index in results. Docs builds an entry's URL from its release's pinned API version
+// and the changefile's slug. Unreleased changefiles are treated as released against pendingPin.
+//
+// Same-day GA and preview API versions also share a URL, but their changefiles live on different
+// branches, so only the docs importer can catch those.
+func slugCollisions(results []changefile.ReadResult, releasesFile *releases.File, pendingPin string) map[int]slugCollision {
+	type docsKey struct{ pin, slug string }
+	groups := map[docsKey][]int{}
+	for i, r := range results {
+		// docs skips API changes, since the API changelog already covers them
+		if r.Err != nil || r.Changefile.IsStripeAPIChange {
+			continue
+		}
+		pin := pendingPin
+		if v := r.Changefile.ReleasedInVersion; v != "" {
+			release := releasesFile.Find(v)
+			if release == nil {
+				continue
+			}
+			pin = release.PinnedAPIVersion
+		}
+		// docs skips changefiles without a pinned API version
+		if pin == "" {
+			continue
+		}
+		parts := strings.SplitN(strings.TrimSuffix(filepath.Base(r.Path), changefile.Extension), changefile.NameSep, 3)
+		if len(parts) < 3 {
+			continue
+		}
+		key := docsKey{pin: pin, slug: strings.ToLower(parts[2])}
+		groups[key] = append(groups[key], i)
+	}
+
+	collisions := map[int]slugCollision{}
+	for key, group := range groups {
+		if len(group) < 2 {
+			continue
+		}
+		for _, i := range group {
+			c := slugCollision{slug: key.slug, pin: key.pin}
+			for _, j := range group {
+				if j != i {
+					c.others = append(c.others, j)
+				}
+			}
+			collisions[i] = c
+		}
+	}
+	return collisions
+}
+
+// pendingCollisions is the part of [slugCollisions] where an unreleased changefile, released
+// against pin, would collide with released ones. Its others are only the released changefiles.
+func pendingCollisions(results []changefile.ReadResult, releasesFile *releases.File, pin string) map[int]slugCollision {
+	pending := map[int]slugCollision{}
+	if pin == "" {
+		return pending
+	}
+	for i, c := range slugCollisions(results, releasesFile, pin) {
+		if results[i].Changefile.ReleasedInVersion != "" {
+			continue
+		}
+		var released []int
+		for _, j := range c.others {
+			if results[j].Changefile.ReleasedInVersion != "" {
+				released = append(released, j)
+			}
+		}
+		if len(released) > 0 {
+			c.others = released
+			pending[i] = c
+		}
+	}
+	return pending
+}
+
+// names lists the changefiles at indexes, by filename.
+func names(results []changefile.ReadResult, indexes []int) string {
+	names := make([]string, len(indexes))
+	for n, i := range indexes {
+		names[n] = filepath.Base(results[i].Path)
+	}
+	return strings.Join(names, ", ")
 }
 
 // validateChangefile collects everything wrong with one changefile. If a file can't be parsed, that's the only error reported (since we can't determine anything else)
@@ -370,6 +616,10 @@ func validateChangefile(result changefile.ReadResult, releasesFile *releases.Fil
 	}
 
 	errs = append(errs, checkLinks(cf, releasesFile)...)
+	// only SDK changefiles are imported into docs
+	if releasesFile != nil && releasesFile.IsSDK() {
+		errs = append(errs, checkDocsStyle(cf, repository(releasesFile.Metadata))...)
+	}
 
 	return fileReport{Path: result.Path, Errors: errs}
 }

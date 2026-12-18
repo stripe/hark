@@ -61,7 +61,7 @@ dev *args:
 release version:
     {{ assert(version =~ "^\\d+\\.\\d+\\.\\d+$", "call this with a semver version, got \"" + version + "\"") }}
 
-    {{ assert(`grep -c -i -E '^#+ *\[?unreleased' CHANGELOG.md || true` == "0", "CHANGELOG.md still has an Unreleased heading; retitle it to " + version + " first") }}
+    jq -e --arg v "{{ version }}" 'any(.releases[]; .version == $v)' .hark/releases.json >/dev/null || { echo ".hark/releases.json doesn't record {{ version }}; run \`just build && bin/hark release {{ version }}\` and commit the result first"; exit 1; }
 
     {{ assert(`git status --porcelain` == "", "working tree is dirty; commit or stash first") }}
 

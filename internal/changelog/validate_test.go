@@ -20,7 +20,7 @@ func runValidate(t *testing.T, fs afero.Fs) (string, error) {
 	t.Helper()
 
 	var out bytes.Buffer
-	err := Validate(context.Background(), Options{Fs: fs, Out: &out})
+	err := Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{})
 	return out.String(), err
 }
 
@@ -370,7 +370,7 @@ func TestValidate_ManyFilesWithBoundedWorkers(t *testing.T) {
 	fs := buildFixture(t, `{`+gaMetadata+`"releases":[]}`, changefiles)
 
 	var out bytes.Buffer
-	err := Validate(context.Background(), Options{Fs: fs, Out: &out, ReadOptions: changefile.ReadOptions{Workers: 4}})
+	err := Validate(context.Background(), Options{Fs: fs, Out: &out, ReadOptions: changefile.ReadOptions{Workers: 4}}, ValidateOptions{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "5/50 changefiles are invalid")
 }
@@ -669,4 +669,225 @@ func TestValidate_StopsAtLinks(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, out, "bad-name")
 	assert.NotContains(t, err.Error(), "changefiles are invalid")
+}
+
+// Docs changelog URLs are built from the pinned API version and the slug, so two changefiles
+// with one slug, released against the same API version, would share a page.
+func TestValidate_RejectsSlugsThatCollideInTheDocsChangelog(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-09-02","pinned_api_version":"2026-08-26.dahlia"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-09-01_anniel_Add-Widgets.change.md": "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.1.0\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-01_anniel_Add-Widgets.change.md, and both are released against API version 2026-08-26.dahlia`)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-08-20_xavdid_add-widgets.change.md`)
+}
+
+func TestValidate_AllowsRepeatedSlugsDocsWontCollide(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.2.0","released_on":"2026-10-01"},
+		{"version":"1.1.0","released_on":"2026-09-30","pinned_api_version":"2026-09-30.endive"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md":         goodChangefile,
+		"2026-09-29_anniel_add-widgets.change.md":         "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.1.0\"\n---\n",
+		"2026-09-30_jar_add-widgets.change.md":            "---\ntitle: \"Add even more widgets\"\nreleased_in_version: \"1.2.0\"\n---\n",
+		"2026-10-02_jar_add-widgets.change.md":            "---\ntitle: \"Add unreleased widgets\"\n---\n",
+		"2026-08-21_stripe-openapi_add-widgets.change.md": "---\ntitle: \"Add API widgets\"\nreleased_in_version: \"1.0.0\"\nis_stripe_api_change: true\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "warning")
+}
+
+// Same-day GA and preview API versions share a docs URL, but their changefiles live on
+// different channel branches, so only the docs importer can see both. Within one branch,
+// validate treats them as distinct API versions.
+func TestValidate_AllowsRepeatedSlugsAcrossSameDayAPIVersions(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-12-17","pinned_api_version":"2026-12-16.preview"},
+		{"version":"1.0.0","released_on":"2026-12-16","pinned_api_version":"2026-12-16.endive"}
+	]}`, map[string]string{
+		"2026-12-15_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-12-16_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.1.0\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+}
+
+// Every unreleased changefile ships in the next release, so they'll share whatever API version
+// it pins.
+func TestValidate_RejectsUnreleasedSlugsThatCollide(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-08-27"}]}`,
+		map[string]string{
+			"2026-09-01_xavdid_add-widgets.change.md": "---\ntitle: \"Add widgets\"\n---\n",
+			"2026-09-02_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-02_anniel_add-widgets.change.md, and they're all unreleased`)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-01_xavdid_add-widgets.change.md, and they're all unreleased`)
+}
+
+// The next release's API version isn't known until it's cut, but it usually keeps the latest
+// one, so a collision with a changefile released against it is likely.
+func TestValidate_WarnsWhenAnUnreleasedSlugMatchesTheLatestAPIVersion(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-09-02","pinned_api_version":"2026-08-26.dahlia"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-09-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "2026-09-05_anniel_add-widgets.change.md\n  - warning: slug \"add-widgets\" is also used by 2026-08-20_xavdid_add-widgets.change.md, which were released against API version 2026-08-26.dahlia")
+	assert.Contains(t, out, "validated 2 changefiles")
+}
+
+func TestValidate_DoesNotWarnAboutOlderAPIVersions(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-10-01","pinned_api_version":"2026-09-30.endive"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-10-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "warning")
+}
+
+// The Stripe docs changelog imports changefiles and fails its CI on these, so validate
+// catches them first.
+func TestValidate_RejectsProseTheDocsChangelogRejects(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{
+			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add the customer’s widgets\"\n---\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, "title line 1: replace the curly quote ’ with a straight one (')")
+}
+
+func TestValidate_SuggestsFixWhenSomeProblemsAreFixable(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{
+			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add the customer’s widgets\"\n---\n\nSee ![the diagram](/d.png) for “details”.\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, "running `hark validate --fix` would fix 3/4 of these problems")
+}
+
+func TestValidate_DoesNotSuggestFixWithoutFixableProblems(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{
+			"2026-01-14_xavdid_add-widgets.change.md": "---\ntitle: \"Add widgets\"\n---\n\nSee ![the diagram](/d.png).\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.NotContains(t, out, "--fix")
+}
+
+// --fix rewrites only the quotes, so a file `hark new` or `hark release` wrote comes back
+// byte-for-byte apart from them.
+func TestValidate_FixStraightensCurlyQuotesInPlace(t *testing.T) {
+	const name = "2026-01-14_xavdid_add-widgets.change.md"
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{
+			name: "---\ntitle: Add the customer’s widgets\npr_url: https://github.com/stripe/stripe-go/pull/1\nreleased_in_version: 1.0.0\n---\n\nIt’s “fast”, and `“raw”` and\n\n```go\nfmt.Println(“x”)\n```\n",
+		})
+
+	var out bytes.Buffer
+	err := Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true})
+	require.NoError(t, err, out.String())
+	assert.Contains(t, out.String(), "fixed .hark/changes/"+name)
+	assert.Contains(t, out.String(), "validated 1 changefiles")
+
+	got, err := afero.ReadFile(fs, changesFixtureDir+"/"+name)
+	require.NoError(t, err)
+	assert.Equal(t, "---\ntitle: Add the customer's widgets\npr_url: https://github.com/stripe/stripe-go/pull/1\nreleased_in_version: 1.0.0\n---\n\nIt's \"fast\", and `\"raw\"` and\n\n```go\nfmt.Println(\"x\")\n```\n", string(got))
+}
+
+func TestValidate_FixLeavesCleanFilesAlone(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{"2026-01-14_xavdid_add-widgets.change.md": goodChangefile})
+
+	var out bytes.Buffer
+	err := Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true})
+	require.NoError(t, err)
+	assert.NotContains(t, out.String(), "fixed")
+	got, err := afero.ReadFile(fs, changesFixtureDir+"/2026-01-14_xavdid_add-widgets.change.md")
+	require.NoError(t, err)
+	assert.Equal(t, goodChangefile, string(got))
+}
+
+// --fix edits the source rather than reserializing it, so content hark doesn't read survives.
+func TestValidate_FixKeepsCommentsAndUnknownKeys(t *testing.T) {
+	const name = "2026-01-14_xavdid_add-widgets.change.md"
+	const source = "---\n# keep this note\ntitle: Add the customer’s widgets\nowner: sdk-team\n---\n\n\nIt’s fast.   \n\n"
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{name: source})
+
+	var out bytes.Buffer
+	require.NoError(t, Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true}), out.String())
+
+	got, err := afero.ReadFile(fs, changesFixtureDir+"/"+name)
+	require.NoError(t, err)
+	assert.Equal(t, "---\n# keep this note\ntitle: Add the customer's widgets\nowner: sdk-team\n---\n\n\nIt's fast.   \n\n", string(got))
+}
+
+// Inside a quoted YAML value, a straight quote can end the string early, so --fix leaves the
+// file for a person to fix rather than breaking it.
+func TestValidate_FixRefusesQuotesThatWouldBreakTheYAML(t *testing.T) {
+	const name = "2026-01-14_xavdid_add-widgets.change.md"
+	const source = "---\ntitle: 'Add the customer’s widgets'\n---\n"
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-01-15"}]}`,
+		map[string]string{name: source})
+
+	var out bytes.Buffer
+	err := Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true})
+	require.Error(t, err)
+	assert.Contains(t, out.String(), "couldn't fix .hark/changes/"+name+"; fix it by hand")
+	assert.NotContains(t, out.String(), "running `hark validate --fix`")
+	assert.Contains(t, out.String(), "title line 1: replace the curly quote ’ with a straight one (')")
+
+	got, readErr := afero.ReadFile(fs, changesFixtureDir+"/"+name)
+	require.NoError(t, readErr)
+	assert.Equal(t, source, string(got))
+}
+
+// Docs-specific checks don't apply to repositories that aren't SDKs, since docs only imports
+// SDK changefiles.
+func TestValidate_SkipsDocsChecksOutsideSDKs(t *testing.T) {
+	fs := buildFixture(t, `{"metadata":{"repository":"stripe/sdk-codegen"},"releases":[{"version":"1.0.0","released_on":"2026-01-15","pinned_api_version":"2026-01-01.dahlia"}]}`,
+		map[string]string{
+			"2026-01-13_xavdid_add-widgets.change.md": "---\ntitle: \"Add the customer’s [widgets](https://example.com)\"\nreleased_in_version: \"1.0.0\"\n---\n\n![diagram](/d.png)\n",
+			"2026-01-14_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.0.0\"\n---\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+
+	// --fix runs, but leaves alone what isn't checked here
+	var fixOut bytes.Buffer
+	require.NoError(t, Validate(context.Background(), Options{Fs: fs, Out: &fixOut}, ValidateOptions{Fix: true}), fixOut.String())
+	assert.NotContains(t, fixOut.String(), "fixed")
+	got, err := afero.ReadFile(fs, changesFixtureDir+"/2026-01-13_xavdid_add-widgets.change.md")
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "customer’s")
 }

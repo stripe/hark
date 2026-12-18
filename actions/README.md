@@ -19,3 +19,7 @@ Callers choose their own policy. For example, a workflow can exempt Dependabot-a
 ```
 
 Hark does not automatically exempt Dependabot or any other author. Callers that omit the input retain the existing checkbox-only opt-out behavior.
+
+## Building hark from source
+
+`checks` and `validate-changefiles` accept a `hark-from-source` input (`setup-hark` calls it `from-source`), defaulting to `'false'`. When it's exactly `'true'`, `hark validate` runs a binary built from the same commit as the actions instead of the latest release. This is for hark's own pull requests, so they're checked by the rules they change. The caller has to run `actions/setup-go` first; SDKs should leave it off.

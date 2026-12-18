@@ -28,6 +28,9 @@ inputs:
   working-directory:
     description: "Directory containing the `.hark` directory, relative to the repo root"
     default: "."
+  hark-from-source:
+    description: "When exactly 'true', validate with hark built from this action's commit instead of the latest release. The caller has to set up Go first"
+    default: 'false'
 
 runs:
   using: "composite"
@@ -43,3 +46,4 @@ runs:
     - uses: $/actions/validate-changefiles
       with:
         working-directory: ${{ inputs.working-directory }}
+        hark-from-source: ${{ inputs.hark-from-source }}
