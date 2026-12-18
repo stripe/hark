@@ -52,8 +52,8 @@ func Validate(ctx context.Context, opts Options, validateOpts ValidateOptions) e
 
 // Options for validating
 type ValidateOptions struct {
-	// rewrite changefiles to repair the problems that have a single right answer (see
-	// [fixableError]) before checking them
+	// rewrite changefiles to repair the problems validation reports as fixable (see
+	// [fixableError]), then report what's left
 	Fix bool
 }
 
@@ -84,14 +84,17 @@ func validate(ctx context.Context, opts Options, validateOpts ValidateOptions) (
 		return nil, nil, err
 	}
 
-	if validateOpts.Fix {
-		if err := fixChangefiles(opts, changefiles); err != nil {
-			return nil, nil, err
-		}
-	}
-
 	// generate reports
 	changefileReports := validateChangefiles(changefiles, releasesFile)
+	if validateOpts.Fix {
+		fixedAny, err := fixChangefiles(opts, changefiles, changefileReports)
+		if err != nil {
+			return nil, nil, err
+		}
+		if fixedAny {
+			changefileReports = validateChangefiles(changefiles, releasesFile)
+		}
+	}
 	introReports, err := checkIntros(opts)
 	if err != nil {
 		return nil, nil, err
@@ -124,8 +127,11 @@ func validate(ctx context.Context, opts Options, validateOpts ValidateOptions) (
 		errs = append(errs, fmt.Errorf("%s has invalid metadata", releasesFile.SourcePath))
 	}
 	if len(errs) > 0 {
-		if err := suggestFix(opts, changefileReports, introReports, metadataReports); err != nil {
-			return nil, nil, err
+		// with --fix, anything still fixable is something --fix couldn't do
+		if !validateOpts.Fix {
+			if err := suggestFix(opts, changefileReports, introReports, metadataReports); err != nil {
+				return nil, nil, err
+			}
 		}
 		return nil, nil, errors.Join(errs...)
 	}
@@ -135,29 +141,69 @@ func validate(ctx context.Context, opts Options, validateOpts ValidateOptions) (
 	return changefiles, releasesFile, err
 }
 
-// rewrites every changefile that has fixable problems, in place, and says which it changed.
-// Files that didn't parse are left for validation to report.
-func fixChangefiles(opts Options, changefiles []changefile.ReadResult) error {
-	for _, r := range changefiles {
-		if r.Err != nil {
+// fixableError is a problem `hark validate --fix` repairs. fix rewrites a changefile's source
+// to repair it
+type fixableError struct {
+	error
+	fix func(source string) string
+}
+
+// fixFor returns the fix for err, if it's fixable.
+func fixFor(err error) (func(string) string, bool) {
+	if f, ok := errors.AsType[fixableError](err); ok {
+		return f.fix, true
+	}
+	return nil, false
+}
+
+func isFixable(err error) bool {
+	_, ok := fixFor(err)
+	return ok
+}
+
+// fixChangefiles applies the fixes for every fixable problem in reports (which line up with
+// changefiles) to the changefiles' sources, rewriting each one in place and updating its entry in
+// changefiles. A changefile whose fixed source no longer parses, like a curly quote straightened
+// inside a quoted YAML value, is left alone. It reports whether it rewrote anything.
+func fixChangefiles(opts Options, changefiles []changefile.ReadResult, reports []fileReport) (fixedAny bool, err error) {
+	for i, report := range reports {
+		var fixes []func(string) string
+		for _, err := range report.Errors {
+			if fix, ok := fixFor(err); ok {
+				fixes = append(fixes, fix)
+			}
+		}
+		if len(fixes) == 0 {
 			continue
 		}
-		if preview := *r.Changefile; !fixDocsStyle(&preview) {
-			continue
-		}
-		fixed, err := fixDocsStyleFile(opts.Fs, r.Path, r.Changefile)
+
+		path := changefiles[i].Path
+		source, err := afero.ReadFile(opts.Fs, path)
 		if err != nil {
-			return err
+			return false, err
 		}
+		fixed := string(source)
+		for _, fix := range fixes {
+			fixed = fix(fixed)
+		}
+
+		cf, parseErr := changefile.Parse([]byte(fixed))
 		message := "fixed %s\n"
-		if !fixed {
-			message = "couldn't fix %s, since straightening its quotes would change more than the quotes (like a curly quote inside a quoted YAML value); replace them by hand\n"
+		if parseErr != nil {
+			message = "couldn't fix %s; fix it by hand\n"
+		} else {
+			if err := afero.WriteFile(opts.Fs, path, []byte(fixed), 0644); err != nil {
+				return false, fmt.Errorf("writing %s: %w", path, err)
+			}
+			cf.SourcePath = changefiles[i].Changefile.SourcePath
+			changefiles[i].Changefile = cf
+			fixedAny = true
 		}
-		if _, err := fmt.Fprintf(opts.Out, message, r.Path); err != nil {
-			return err
+		if _, err := fmt.Fprintf(opts.Out, message, path); err != nil {
+			return false, err
 		}
 	}
-	return nil
+	return fixedAny, nil
 }
 
 // points at `hark validate --fix` when it would repair some of the reported problems.
@@ -193,7 +239,7 @@ func printReports(opts Options, reports []fileReport) (int, error) {
 			found++
 		}
 
-		if _, err := fmt.Fprintf(opts.Out, "%s\n", r.Path); err != nil {
+		if _, err := fmt.Fprintf(opts.Out, "\n%s\n", r.Path); err != nil {
 			return 0, err
 		}
 		for _, e := range r.Errors {
@@ -415,7 +461,8 @@ func validateChangefiles(results []changefile.ReadResult, releasesFile *releases
 	for i, r := range results {
 		reports[i] = validateChangefile(r, releasesFile)
 	}
-	if releasesFile == nil {
+	// only SDK changefiles are imported into docs, so they're the only ones that need collision checks
+	if releasesFile == nil || !releasesFile.IsSDK() {
 		return reports
 	}
 
@@ -569,7 +616,10 @@ func validateChangefile(result changefile.ReadResult, releasesFile *releases.Fil
 	}
 
 	errs = append(errs, checkLinks(cf, releasesFile)...)
-	errs = append(errs, checkDocsStyle(cf)...)
+	// only SDK changefiles are imported into docs
+	if releasesFile != nil && releasesFile.IsSDK() {
+		errs = append(errs, checkDocsStyle(cf, repository(releasesFile.Metadata))...)
+	}
 
 	return fileReport{Path: result.Path, Errors: errs}
 }

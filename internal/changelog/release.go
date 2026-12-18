@@ -62,7 +62,12 @@ func cutRelease(ctx context.Context, opts Options, release releases.Release, loc
 	// validate couldn't know the API version pending changefiles will ship against, so it only
 	// warned about collisions with released ones. Now that it's known, they're errors.
 	var collisions []error
-	for i, c := range pendingCollisions(validChangefiles, releaseFile, entry.PinnedAPIVersion) {
+	pin := ""
+	// we only need to check collisions for SDKs
+	if releaseFile.IsSDK() {
+		pin = entry.PinnedAPIVersion
+	}
+	for i, c := range pendingCollisions(validChangefiles, releaseFile, pin) {
 		collisions = append(collisions, fmt.Errorf("%s: %w", validChangefiles[i].Path, c.err(validChangefiles)))
 	}
 	if len(collisions) > 0 {

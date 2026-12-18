@@ -1,13 +1,9 @@
 package changelog
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
-
-	"github.com/spf13/afero"
 
 	"github.com/stripe/hark/changefile"
 )
@@ -18,6 +14,9 @@ import (
 // 2. link text isn't exactly "here", "click here", "this page", or "this link", ignoring case and
 //    emphasis, which Vale rejects.
 // 3. no Markdown images, which the docs translation extractor can't handle.
+// 4. no links in titles, which docs renders as plain text.
+//
+// They only apply to SDKs, since only SDK changefiles are imported into docs.
 
 var (
 	curlyQuoteRegex = regexp.MustCompile(`[‘’“”]`)
@@ -27,19 +26,15 @@ var (
 	emphasisRegex = regexp.MustCompile(`[*_]+`)
 	// inline (`![alt](url)`) and reference (`![alt][ref]`) images
 	imageRegex = regexp.MustCompile(`!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])`)
+	// a link in a title: inline (`[text](url)`), an autolink (`<url>`), or a bare URL, which
+	// GitHub renders as a link
+	titleLinkRegex = regexp.MustCompile(`\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)|<https?://[^>\s]+>|https?://[^\s<>()\[\]"]+`)
+	linkURLRegex   = regexp.MustCompile(`https?://[^\s<>()\[\]"]+`)
 )
 
 var genericLinkText = []string{"click here", "here", "this page", "this link"}
 
 var straightQuotes = strings.NewReplacer("‘", "'", "’", "'", "“", `"`, "”", `"`)
-
-// fixableError is a problem `hark validate --fix` repairs.
-type fixableError struct{ error }
-
-func isFixable(err error) bool {
-	var f fixableError
-	return errors.As(err, &f)
-}
 
 // docsStyleField is a changefile field docs renders as prose.
 type docsStyleField struct {
@@ -52,7 +47,8 @@ func docsStyleFields(cf *changefile.Changefile) []docsStyleField {
 }
 
 // checkDocsStyle reports prose in the title, section, and body that docs CI would reject.
-func checkDocsStyle(cf *changefile.Changefile) []error {
+// repo is the owner/name of the repository the changefile is in.
+func checkDocsStyle(cf *changefile.Changefile, repo string) []error {
 	var errs []error
 	for _, field := range docsStyleFields(cf) {
 		for n, line := range strings.Split(*field.text, "\n") {
@@ -61,61 +57,43 @@ func checkDocsStyle(cf *changefile.Changefile) []error {
 			}
 		}
 	}
+	return append(errs, checkTitleLinks(cf, repo)...)
+}
+
+// checkTitleLinks reports every link in the title.
+func checkTitleLinks(cf *changefile.Changefile, repo string) []error {
+	var errs []error
+	for _, link := range titleLinkRegex.FindAllString(cf.Title, -1) {
+		if number, ok := pullRequestNumber(linkURLRegex.FindString(link), repo); ok {
+			errs = append(errs, fmt.Errorf("title links to pull request #%s; remove the link, since pr_url records the pull request", number))
+			continue
+		}
+		errs = append(errs, fmt.Errorf("title contains the link %s; remove it, since titles can't contain links (move it into the body if readers need it)", link))
+	}
 	return errs
 }
 
-// fixDocsStyle straightens curly quotes in the title, section, and body, reporting whether
-// anything changed.
-func fixDocsStyle(cf *changefile.Changefile) (changed bool) {
-	for _, field := range docsStyleFields(cf) {
-		fixed := straightQuotes.Replace(*field.text)
-		if fixed != *field.text {
-			*field.text = fixed
-			changed = true
-		}
+// pullRequestNumber returns the number of the pull request url points to, if it's one of repo's.
+func pullRequestNumber(url, repo string) (string, bool) {
+	if repo == "" {
+		return "", false
 	}
-	return changed
-}
-
-// fixDocsStyleFile straightens the curly quotes in a changefile's source, keeping everything
-// else as written (unlike [changefile.Changefile.WriteFile], which drops YAML comments and
-// unknown keys). It refuses, returning false, when the edit would change anything but the
-// quotes, such as a curly quote inside a quoted YAML value. On success, it updates cf to match.
-func fixDocsStyleFile(fs afero.Fs, path string, cf *changefile.Changefile) (bool, error) {
-	source, err := afero.ReadFile(fs, path)
-	if err != nil {
-		return false, err
+	m := regexp.MustCompile(`^https://github\.com/` + regexp.QuoteMeta(repo) + `/pull/([0-9]+)/?$`).FindStringSubmatch(url)
+	if m == nil {
+		return "", false
 	}
-	fixedSource := []byte(straightQuotes.Replace(string(source)))
-	if bytes.Equal(fixedSource, source) {
-		return false, nil
-	}
-
-	want := *cf
-	fixDocsStyle(&want)
-	got, err := changefile.Parse(fixedSource)
-	if err != nil {
-		return false, nil
-	}
-	wantBytes, wantErr := want.Serialize()
-	gotBytes, gotErr := got.Serialize()
-	if wantErr != nil || gotErr != nil || !bytes.Equal(wantBytes, gotBytes) {
-		return false, nil
-	}
-
-	if err := afero.WriteFile(fs, path, fixedSource, 0644); err != nil {
-		return false, fmt.Errorf("writing %s: %w", path, err)
-	}
-	*cf = want
-	return true, nil
+	return m[1], true
 }
 
 // docsStyleProblems describes everything docs CI would reject in one line.
 func docsStyleProblems(line string) []error {
 	var problems []error
 	for _, q := range curlyQuoteRegex.FindAllString(line, -1) {
-		problems = append(problems, fixableError{fmt.Errorf(
-			"replace the curly quote %s with a straight one (%s)", q, straightQuotes.Replace(q))})
+		straight := straightQuotes.Replace(q)
+		problems = append(problems, fixableError{
+			error: fmt.Errorf("replace the curly quote %s with a straight one (%s)", q, straight),
+			fix:   func(source string) string { return strings.ReplaceAll(source, q, straight) },
+		})
 	}
 	for _, m := range linkTextRegex.FindAllStringSubmatch(line, -1) {
 		text := strings.TrimSpace(emphasisRegex.ReplaceAllString(m[1], ""))

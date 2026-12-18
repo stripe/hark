@@ -862,10 +862,32 @@ func TestValidate_FixRefusesQuotesThatWouldBreakTheYAML(t *testing.T) {
 	var out bytes.Buffer
 	err := Validate(context.Background(), Options{Fs: fs, Out: &out}, ValidateOptions{Fix: true})
 	require.Error(t, err)
-	assert.Contains(t, out.String(), "couldn't fix .hark/changes/"+name+", since straightening its quotes would change more than the quotes")
+	assert.Contains(t, out.String(), "couldn't fix .hark/changes/"+name+"; fix it by hand")
+	assert.NotContains(t, out.String(), "running `hark validate --fix`")
 	assert.Contains(t, out.String(), "title line 1: replace the curly quote ’ with a straight one (')")
 
 	got, readErr := afero.ReadFile(fs, changesFixtureDir+"/"+name)
 	require.NoError(t, readErr)
 	assert.Equal(t, source, string(got))
+}
+
+// Docs-specific checks don't apply to repositories that aren't SDKs, since docs only imports
+// SDK changefiles.
+func TestValidate_SkipsDocsChecksOutsideSDKs(t *testing.T) {
+	fs := buildFixture(t, `{"metadata":{"repository":"stripe/sdk-codegen"},"releases":[{"version":"1.0.0","released_on":"2026-01-15","pinned_api_version":"2026-01-01.dahlia"}]}`,
+		map[string]string{
+			"2026-01-13_xavdid_add-widgets.change.md": "---\ntitle: \"Add the customer’s [widgets](https://example.com)\"\nreleased_in_version: \"1.0.0\"\n---\n\n![diagram](/d.png)\n",
+			"2026-01-14_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.0.0\"\n---\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+
+	// --fix runs, but leaves alone what isn't checked here
+	var fixOut bytes.Buffer
+	require.NoError(t, Validate(context.Background(), Options{Fs: fs, Out: &fixOut}, ValidateOptions{Fix: true}), fixOut.String())
+	assert.NotContains(t, fixOut.String(), "fixed")
+	got, err := afero.ReadFile(fs, changesFixtureDir+"/2026-01-13_xavdid_add-widgets.change.md")
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "customer’s")
 }
