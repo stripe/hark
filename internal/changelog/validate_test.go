@@ -670,3 +670,100 @@ func TestValidate_StopsAtLinks(t *testing.T) {
 	assert.NotContains(t, out, "bad-name")
 	assert.NotContains(t, err.Error(), "changefiles are invalid")
 }
+
+// Docs changelog URLs are built from the pinned API version and the slug, so two changefiles
+// with one slug, released against the same API version, would share a page.
+func TestValidate_RejectsSlugsThatCollideInTheDocsChangelog(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-09-02","pinned_api_version":"2026-08-26.dahlia"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-09-01_anniel_Add-Widgets.change.md": "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.1.0\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-01_anniel_Add-Widgets.change.md, and both are released against API version 2026-08-26.dahlia`)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-08-20_xavdid_add-widgets.change.md`)
+}
+
+func TestValidate_AllowsRepeatedSlugsDocsWontCollide(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.2.0","released_on":"2026-10-01"},
+		{"version":"1.1.0","released_on":"2026-09-30","pinned_api_version":"2026-09-30.endive"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md":         goodChangefile,
+		"2026-09-29_anniel_add-widgets.change.md":         "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.1.0\"\n---\n",
+		"2026-09-30_jar_add-widgets.change.md":            "---\ntitle: \"Add even more widgets\"\nreleased_in_version: \"1.2.0\"\n---\n",
+		"2026-10-02_jar_add-widgets.change.md":            "---\ntitle: \"Add unreleased widgets\"\n---\n",
+		"2026-08-21_stripe-openapi_add-widgets.change.md": "---\ntitle: \"Add API widgets\"\nreleased_in_version: \"1.0.0\"\nis_stripe_api_change: true\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "warning")
+}
+
+// Same-day GA and preview API versions share a docs URL, but their changefiles live on
+// different channel branches, so only the docs importer can see both. Within one branch,
+// validate treats them as distinct API versions.
+func TestValidate_AllowsRepeatedSlugsAcrossSameDayAPIVersions(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-12-17","pinned_api_version":"2026-12-16.preview"},
+		{"version":"1.0.0","released_on":"2026-12-16","pinned_api_version":"2026-12-16.endive"}
+	]}`, map[string]string{
+		"2026-12-15_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-12-16_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\nreleased_in_version: \"1.1.0\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+}
+
+// Every unreleased changefile ships in the next release, so they'll share whatever API version
+// it pins.
+func TestValidate_RejectsUnreleasedSlugsThatCollide(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[{"version":"1.0.0","released_on":"2026-08-27"}]}`,
+		map[string]string{
+			"2026-09-01_xavdid_add-widgets.change.md": "---\ntitle: \"Add widgets\"\n---\n",
+			"2026-09-02_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+		})
+
+	out, err := runValidate(t, fs)
+	require.Error(t, err)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-02_anniel_add-widgets.change.md, and they're all unreleased`)
+	assert.Contains(t, out, `slug "add-widgets" is also used by 2026-09-01_xavdid_add-widgets.change.md, and they're all unreleased`)
+}
+
+// The next release's API version isn't known until it's cut, but it usually keeps the latest
+// one, so a collision with a changefile released against it is likely.
+func TestValidate_WarnsWhenAnUnreleasedSlugMatchesTheLatestAPIVersion(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-09-02","pinned_api_version":"2026-08-26.dahlia"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-09-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "2026-09-05_anniel_add-widgets.change.md\n  - warning: slug \"add-widgets\" is also used by 2026-08-20_xavdid_add-widgets.change.md, which were released against API version 2026-08-26.dahlia")
+	assert.Contains(t, out, "validated 2 changefiles")
+}
+
+func TestValidate_DoesNotWarnAboutOlderAPIVersions(t *testing.T) {
+	fs := buildFixture(t, `{`+gaMetadata+`"releases":[
+		{"version":"1.1.0","released_on":"2026-10-01","pinned_api_version":"2026-09-30.endive"},
+		{"version":"1.0.0","released_on":"2026-08-27","pinned_api_version":"2026-08-26.dahlia"}
+	]}`, map[string]string{
+		"2026-08-20_xavdid_add-widgets.change.md": goodChangefile,
+		"2026-10-05_anniel_add-widgets.change.md": "---\ntitle: \"Add more widgets\"\n---\n",
+	})
+
+	out, err := runValidate(t, fs)
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "warning")
+}
