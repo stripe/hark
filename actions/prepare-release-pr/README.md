@@ -7,7 +7,7 @@ Use this action to maintain a release PR for a repository that tracks changes wi
 Check out the base branch with `persist-credentials: false` so your prepare command can't reuse the checkout token from Git configuration. Install Hark with support for `inspect --show-next-version` and any tools your command needs. Then add a step like this:
 
 ```yaml
-- uses: stripe/hark/actions/prepare-release-pr@c18b3f0b6dc354cf1eab4bc4e9e1f2aad9651d2f
+- uses: stripe/hark/actions/prepare-release-pr@<commit-sha>
   with:
     prepare-command: ./scripts/prepare-release.sh
     token: ${{ secrets.RELEASE_PR_TOKEN }}
