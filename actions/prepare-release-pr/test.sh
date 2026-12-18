@@ -23,7 +23,7 @@ base_tree=$(git rev-parse 'HEAD^{tree}')
 hark() {
   case "$1" in
     inspect)
-      [[ "$2" == --bump ]]
+      [[ "$2" == --show-next-version ]]
       jq -r 'if length > 0 then "patch" else empty end'
       ;;
     changes)

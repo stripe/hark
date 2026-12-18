@@ -41,10 +41,10 @@ changefiles=(.hark/changes/example.change.md .hark/changes/another.change.md)
 hark inspect "${changefiles[@]}" | jq -e '.[] | select(.semver_level == "major")'
 ```
 
-Use `--bump` to print the highest effective bump as one line: `major`, `minor`, or `patch`. An empty list prints nothing.
+Use `--show-next-version` to print the highest effective bump as one line: `major`, `minor`, or `patch`. An empty list prints nothing.
 
 ```sh
-hark changes --unreleased | hark inspect --bump
+hark changes --unreleased | hark inspect --show-next-version
 ```
 
 ### Releasing versions

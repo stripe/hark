@@ -16,7 +16,7 @@ test *args="./...":
     go test -race {{ args }}
 
 test-release-action:
-    bash actions/release-pr/test.sh
+    bash actions/prepare-release-pr/test.sh
 
 # build the binary for local development
 build:

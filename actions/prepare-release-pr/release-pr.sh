@@ -49,7 +49,7 @@ case "$1" in
     ' > "$roots"
     bumps=$(mktemp "$RUNNER_TEMP/hark-bumps.XXXXXXXX")
     while IFS= read -r -d '' root; do
-      bump=$(cd -- "$root" && hark changes --unreleased | hark inspect --bump)
+      bump=$(cd -- "$root" && hark changes --unreleased | hark inspect --show-next-version)
       jq -cn --arg root "$root" --arg bump "$bump" '{root: $root, bump: (if $bump == "" then null else $bump end)}'
     done < "$roots" | jq -s . > "$bumps"
 

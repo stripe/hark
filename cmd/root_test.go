@@ -147,7 +147,7 @@ func TestInspectBump(t *testing.T) {
 		`["fix.change.md"]`: "patch\n",
 		`["feature.change.md","breaking.change.md","fix.change.md"]`: "major\n",
 	} {
-		out, _, err := runFsInput(t, fs, strings.NewReader(input), "inspect", "--bump")
+		out, _, err := runFsInput(t, fs, strings.NewReader(input), "inspect", "--show-next-version")
 		require.NoError(t, err)
 		assert.Equal(t, want, out)
 	}
@@ -177,7 +177,7 @@ func TestChangesSelectsAndComposesWithInspect(t *testing.T) {
 	var paths []string
 	require.NoError(t, json.Unmarshal([]byte(stdout), &paths))
 	require.Equal(t, []string{first, second}, paths)
-	next, _, err := runFsInput(t, fs, strings.NewReader(stdout), "inspect", "--bump")
+	next, _, err := runFsInput(t, fs, strings.NewReader(stdout), "inspect", "--show-next-version")
 	require.NoError(t, err)
 	assert.Equal(t, "minor\n", next)
 	stdout, _, err = runFsInput(t, fs, strings.NewReader(stdout), "inspect")

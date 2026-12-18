@@ -16,8 +16,10 @@ type Inspection struct {
 	SemverLevel string `json:"semver_level"`
 }
 
+// InspectOptions selects the shape of Inspect's output.
 type InspectOptions struct {
-	Bump bool
+	// ShowNextVersion prints the highest semver level instead of the JSON array.
+	ShowNextVersion bool
 }
 
 // Inspect reads every requested changefile before writing its effective semver levels.
@@ -37,31 +39,41 @@ func Inspect(ctx context.Context, opts Options, paths []string, inspectOpts Insp
 		results = append(results, Inspection{Path: path, SemverLevel: cf.Level()})
 	}
 
-	if inspectOpts.Bump {
-		return writeBump(opts.Out, results)
+	if inspectOpts.ShowNextVersion {
+		return writeNextVersion(opts.Out, results)
 	}
 	return json.NewEncoder(opts.Out).Encode(results)
 }
 
-func writeBump(out io.Writer, results []Inspection) error {
+// nextVersion returns the highest semver level in results, or "" if there are none.
+func nextVersion(results []Inspection) (string, error) {
 	ranks := map[string]int{
 		changefile.SemverLevelPatch: 1,
 		changefile.SemverLevelMinor: 2,
 		changefile.SemverLevelMajor: 3,
 	}
-	var bump string
+	var highest string
 	for _, result := range results {
 		rank, ok := ranks[result.SemverLevel]
 		if !ok {
-			return fmt.Errorf("%s: invalid semver level %q", result.Path, result.SemverLevel)
+			return "", fmt.Errorf("%s: invalid semver level %q", result.Path, result.SemverLevel)
 		}
-		if rank > ranks[bump] {
-			bump = result.SemverLevel
+		if rank > ranks[highest] {
+			highest = result.SemverLevel
 		}
 	}
-	if bump == "" {
+	return highest, nil
+}
+
+// writeNextVersion prints the highest semver level in results, or nothing if there are none.
+func writeNextVersion(out io.Writer, results []Inspection) error {
+	level, err := nextVersion(results)
+	if err != nil {
+		return err
+	}
+	if level == "" {
 		return nil
 	}
-	_, err := fmt.Fprintln(out, bump)
+	_, err = fmt.Fprintln(out, level)
 	return err
 }

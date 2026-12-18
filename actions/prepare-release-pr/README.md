@@ -4,10 +4,10 @@ Use this action to maintain a release PR for a repository that tracks changes wi
 
 ## Set up your workflow
 
-Check out the base branch with `persist-credentials: false` so your prepare command can't reuse the checkout token from Git configuration. Install Hark with support for `inspect --bump` and any tools your command needs. Then add a step like this:
+Check out the base branch with `persist-credentials: false` so your prepare command can't reuse the checkout token from Git configuration. Install Hark with support for `inspect --show-next-version` and any tools your command needs. Then add a step like this:
 
 ```yaml
-- uses: stripe/hark/actions/release-pr@c18b3f0b6dc354cf1eab4bc4e9e1f2aad9651d2f
+- uses: stripe/hark/actions/prepare-release-pr@c18b3f0b6dc354cf1eab4bc4e9e1f2aad9651d2f
   with:
     prepare-command: ./scripts/prepare-release.sh
     token: ${{ secrets.RELEASE_PR_TOKEN }}
@@ -50,7 +50,7 @@ Example stdout:
 
 ## What the action does
 
-The action finds tracked Hark roots and runs `hark changes --unreleased | hark inspect --bump` in each one. If at least one root has pending changes, it runs your prepare command once. It then runs `hark release` for each root your command selected, using the version it returned.
+The action finds tracked Hark roots and runs `hark changes --unreleased | hark inspect --show-next-version` in each one. If at least one root has pending changes, it runs your prepare command once. It then runs `hark release` for each root your command selected, using the version it returned.
 
 In update mode, the action stages the generated files, commits them to the release branch, and opens or updates the **Version packages** PR. Later updates replace only the generated package summary.
 
