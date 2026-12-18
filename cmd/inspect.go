@@ -36,7 +36,7 @@ func newInspectCmd(g *globalFlags) *cobra.Command {
 			return changelog.Inspect(cmd.Context(), g.options(cmd), paths, inspectOpts)
 		}),
 	}
-	cmd.Flags().BoolVar(&inspectOpts.ShowNextVersion, "show-next-version", false, "print the highest effective semver bump")
+	cmd.Flags().BoolVar(&inspectOpts.ShowNextVersion, "show-next-version", false, "print the semver level (major, minor or patch) of the next version, based on the supplied changefiles")
 	return cmd
 }
 
