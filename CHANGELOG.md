@@ -5,9 +5,15 @@ Instead, edit a corresponding `.change.md` file and run `hark build`.
 
 # Changelog
 
-## Unreleased
+## <a id="1-5-0"></a>1.5.0 - 2026-12-18
 * [#23](https://github.com/stripe/hark/pull/23) attempt to add `pr_url` to changefiles during `hark release` <!-- .hark/changes/2026-12-16_xavdid_backfill-pr-urls.change.md -->
-* [#26](https://github.com/stripe/hark/pull/26) validate that changefiles don't contain smart punctuation or generic link text <!-- .hark/changes/2026-12-16_xavdid_reject-smart-punctuation.change.md -->
+* [#26](https://github.com/stripe/hark/pull/26) Add new validations to `hark validate` for SDKs <!-- .hark/changes/2026-12-16_xavdid_new-validations.change.md -->
+  - when working on an SDK changelog, adds stripe-docs specific validations to make sure importing goes smoothly
+  - this includes:
+    - no smart quotes
+    - no generic link text (e.g. "click here")
+    - no images
+    - no links in titles
 * [#24](https://github.com/stripe/hark/pull/24) validate that slugs are unique within a pinned API version <!-- .hark/changes/2026-12-16_xavdid_unique-slugs.change.md -->
 
 ### CLI
