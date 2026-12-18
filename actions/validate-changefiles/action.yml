@@ -5,11 +5,16 @@ inputs:
   working-directory:
     description: "Directory containing the `.hark` directory, relative to the repo root"
     default: "."
+  hark-from-source:
+    description: "When exactly 'true', build hark from this action's commit instead of installing a release. The caller has to set up Go first"
+    default: 'false'
 
 runs:
   using: "composite"
   steps:
     - uses: $/actions/setup-hark
+      with:
+        from-source: ${{ inputs.hark-from-source }}
 
     - name: Validate changefiles
       shell: bash

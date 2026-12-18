@@ -20,9 +20,10 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
 
 changelog:
-  # Our changelogs are handwritten, so don't generate any
+  # hark builds our changelog, so goreleaser shouldn't generate one
   disable: true
 
 release:
+  # the anchor matches the `<a id>` hark renders on each release heading
   header: |
-    See [the changelog](https://github.com/stripe/hark/blob/master/CHANGELOG.md#{{ .Major }}{{ .Minor }}{{ .Patch }}) for release notes.
+    See [the changelog](https://github.com/stripe/hark/blob/master/CHANGELOG.md#{{ .Major }}-{{ .Minor }}-{{ .Patch }}) for release notes.

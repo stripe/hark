@@ -75,11 +75,15 @@ func TestActionWiring(t *testing.T) {
 		assert.Equal(t, "$/actions/"+name, step.Uses)
 		assert.Empty(t, step.If)
 		want := map[string]string{"working-directory": "${{ inputs.working-directory }}"}
-		if i == 0 {
+		switch name {
+		case "require-changefile":
 			want["skip-changefile"] = "${{ inputs.skip-changefile }}"
+		case "validate-changefiles":
+			want["hark-from-source"] = "${{ inputs.hark-from-source }}"
 		}
 		assert.Equal(t, want, step.With)
 	}
+	assert.Equal(t, "false", aggregate.Inputs["hark-from-source"].Default)
 }
 
 func TestSkipDecision(t *testing.T) {
