@@ -14,11 +14,13 @@ import (
 )
 
 func newInspectCmd(g *globalFlags) *cobra.Command {
-	return &cobra.Command{
+	var inspectOpts changelog.InspectOptions
+	cmd := &cobra.Command{
 		Use:   "inspect [CHANGEFILE...]",
 		Short: "Report the effective semver level of changefiles",
 		Long: "Report the effective semver level of changefiles. With no path arguments, read a JSON array of paths from stdin.\n\n" +
-			"The JSON output is an array in input order. A changefile without semver_level is reported as patch.",
+			"The JSON output is an array in input order. A changefile without semver_level is reported as patch.\n\n" +
+			"With --show-next-version, print the semver level (major, minor or patch) of the next version, based on the supplied changefiles, or nothing if none are supplied.",
 		RunE: runE(func(cmd *cobra.Command, paths []string) error {
 			if len(paths) == 0 {
 				in := cmd.InOrStdin()
@@ -31,9 +33,11 @@ func newInspectCmd(g *globalFlags) *cobra.Command {
 					return err
 				}
 			}
-			return changelog.Inspect(cmd.Context(), g.options(cmd), paths)
+			return changelog.Inspect(cmd.Context(), g.options(cmd), paths, inspectOpts)
 		}),
 	}
+	cmd.Flags().BoolVar(&inspectOpts.ShowNextVersion, "show-next-version", false, "print the semver level (major, minor or patch) of the next version, based on the supplied changefiles")
+	return cmd
 }
 
 func readInspectPaths(in io.Reader) ([]string, error) {

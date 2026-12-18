@@ -15,7 +15,7 @@ func inspectOutput(t *testing.T, fs afero.Fs, paths ...string) ([]Inspection, st
 	t.Helper()
 
 	var out bytes.Buffer
-	err := Inspect(context.Background(), Options{Fs: fs, Out: &out}, paths)
+	err := Inspect(context.Background(), Options{Fs: fs, Out: &out}, paths, InspectOptions{})
 	if err != nil {
 		return nil, out.String(), err
 	}
@@ -77,4 +77,34 @@ func TestInspectFailuresDoNotWriteJSON(t *testing.T) {
 			assert.Contains(t, err.Error(), path)
 		})
 	}
+}
+
+func TestNextVersion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		levels []string
+		want   string
+	}{
+		"empty":       {nil, ""},
+		"patch only":  {[]string{"patch", "patch"}, "patch"},
+		"minor wins":  {[]string{"patch", "minor", "patch"}, "minor"},
+		"major wins":  {[]string{"minor", "major", "patch"}, "major"},
+		"major first": {[]string{"major", "minor"}, "major"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var results []Inspection
+			for _, level := range tc.levels {
+				results = append(results, Inspection{Path: "x.change.md", SemverLevel: level})
+			}
+			got, err := nextVersion(results)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("invalid level", func(t *testing.T) {
+		_, err := nextVersion([]Inspection{{Path: "bad.change.md", SemverLevel: "huge"}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "bad.change.md")
+		assert.Contains(t, err.Error(), `"huge"`)
+	})
 }
